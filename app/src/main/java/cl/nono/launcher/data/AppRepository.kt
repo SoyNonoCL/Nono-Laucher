@@ -255,10 +255,16 @@ class AppRepository(private val context: Context, private val prefs: UserPrefs) 
     }
 
     /** Avisa cuando se instala, desinstala o actualiza una app, o cambia el perfil de trabajo. */
-    fun registerChanges(onChange: () -> Unit): () -> Unit {
+    fun registerChanges(
+        onChange: () -> Unit,
+        onAdded: (packageName: String, user: UserHandle) -> Unit = { _, _ -> },
+    ): () -> Unit {
         val callback = object : LauncherApps.Callback() {
             override fun onPackageRemoved(packageName: String, user: UserHandle) = onChange()
-            override fun onPackageAdded(packageName: String, user: UserHandle) = onChange()
+            override fun onPackageAdded(packageName: String, user: UserHandle) {
+                onAdded(packageName, user)
+                onChange()
+            }
             override fun onPackageChanged(packageName: String, user: UserHandle) = onChange()
             override fun onPackagesAvailable(packageNames: Array<out String>, user: UserHandle, replacing: Boolean) = onChange()
             override fun onPackagesUnavailable(packageNames: Array<out String>, user: UserHandle, replacing: Boolean) = onChange()

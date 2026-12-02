@@ -12,6 +12,7 @@ import cl.nono.launcher.data.AppCategories
 import cl.nono.launcher.data.AppInfo
 import cl.nono.launcher.data.AppRepository
 import cl.nono.launcher.data.AutoFolders
+import cl.nono.launcher.data.BackupManager
 import cl.nono.launcher.data.ORIGINAL_ICON
 import cl.nono.launcher.icons.CustomIcons
 import cl.nono.launcher.icons.IconPackManager
@@ -133,9 +134,72 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
     private var lastWeatherFetch = 0L
 
     // Si se instala/actualiza algo (también un pack de íconos), se vuelve a leer todo
-    private val unregisterChanges = repo.registerChanges {
-        IconPackManager.clearCache()
-        refreshApps()
+    /** Apps recién instaladas que hay que poner en el escritorio. */
+    private val newlyInstalled = mutableListOf<Pair<String, android.os.UserHandle>>()
+
+    private val unregisterChanges = repo.registerChanges(
+        onChange = {
+            IconPackManager.clearCache()
+            refreshApps()
+        },
+        onAdded = { pkg, user -> if (prefs.addNewApps) newlyInstalled += pkg to user },
+    )
+
+    // ---------- Detalles del escritorio ----------
+
+    var homeLook by mutableStateOf(prefs.homeLook)
+        private set
+
+    // ---------- Deshacer ----------
+
+    /** Lo último que quitaste (se puede deshacer por unos segundos). */
+    data class UndoAction(val message: String, val undo: () -> Unit, val onExpire: () -> Unit)
+
+    var undoAction by mutableStateOf<UndoAction?>(null)
+        private set
+    private var undoJob: kotlinx.coroutines.Job? = null
+
+    private fun offerUndo(message: String, undo: () -> Unit, onExpire: () -> Unit = {}) {
+        undoJob?.cancel()
+        undoAction?.onExpire?.invoke()
+        undoAction = UndoAction(message, undo, onExpire)
+        undoJob = viewModelScope.launch {
+            delay(5000)
+            val a = undoAction
+            undoAction = null
+            a?.onExpire?.invoke()
+        }
+    }
+
+    fun undo() {
+        val a = undoAction ?: return
+        undoJob?.cancel()
+        undoAction = null
+        a.undo()
+    }
+
+    /** Foto del escritorio para volver atrás. */
+    private fun layoutSnapshot(): () -> Unit {
+        val p0 = pages
+        val d0 = dock
+        val f0 = folders
+        return {
+            pages = p0; dock = d0; folders = f0
+            store.savePages(p0, grid.columns, grid.rows)
+            store.saveDock(d0)
+            store.saveFolders(f0)
+        }
+    }
+
+    /** Suelta los accesos directos que ya no están en el escritorio (cuando ya no se puede deshacer). */
+    private fun syncPinned() {
+        if (shortcuts.isNotEmpty()) repo.keepPinned(shortcuts, shortcutKeys(Layout()))
+    }
+
+    private fun labelOf(key: String): String = when {
+        Keys.isSettings(key) -> "Ajustes"
+        Keys.isFolder(key) -> folders[Keys.folderId(key)]?.name ?: "Carpeta"
+        else -> appsByKey[key]?.label ?: "App"
     }
 
     /** Para saber si cambió algo de los íconos (pack, temáticos, colores, elegidos a mano). */
@@ -178,6 +242,8 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         drawerColumns = prefs.drawerColumns
         applyGridIfChanged()
         showSuggestions = prefs.showSuggestions
+        homeLook = prefs.homeLook
+        viewModelScope.launch { BackupManager.autoBackupIfDue(getApplication(), prefs) }
         applyCustomizations()
         refreshUsage()
         // Accesos directos nuevos (de Chrome, Brave, etc.) → al escritorio
@@ -221,6 +287,7 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
             applyCustomizations()
             refreshWorkState()
             placePendingPins()
+            placeNewlyInstalled()
 
             // Primera vez que se abre: armar el dock con las apps básicas
             if (!store.isInitialized() && rawApps.isNotEmpty()) {
@@ -241,11 +308,14 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         val labels = prefs.customLabels()
         val categories = prefs.categoryOverrides()
         val valid = AppCategories.ALL.toSet() + prefs.customCategories
-        apps = rawApps
+        val hidden = prefs.hiddenApps
+        val all = rawApps
             .map { it.copy(label = labels[it.key] ?: it.originalLabel, category = categories[it.key]?.takeIf { c -> c in valid } ?: it.autoCategory) }
             .sortedWith { a, b -> collator.compare(a.label, b.label) }
+        // Las apps ocultas no salen en el cajón ni en la búsqueda (sí en el escritorio, si las dejaste ahí)
+        apps = all.filter { it.key !in hidden }
         shortcuts = rawShortcuts.map { it.copy(label = labels[it.key] ?: it.originalLabel) }
-        appsByKey = (apps + shortcuts).associateBy { it.key }
+        appsByKey = (all + shortcuts).associateBy { it.key }
         customCategories = prefs.customCategories
         rebuildAutoFolders()
     }
@@ -263,6 +333,21 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
             for (key in pending) {
                 if (slotOf(key) != null) continue
                 findFreeCell(p)?.let { (pg, i) -> p[pg][i] = key }
+            }
+        }
+    }
+
+    /** Como Pixel: una app recién instalada aparece sola en el escritorio. */
+    private fun placeNewlyInstalled() {
+        if (newlyInstalled.isEmpty()) return
+        val wanted = newlyInstalled.toList()
+        newlyInstalled.clear()
+        if (!prefs.addNewApps) return
+        edit {
+            for ((pkg, user) in wanted) {
+                apps.filter { it.packageName == pkg && it.user == user && !it.isShortcut }
+                    .filter { slotOf(it.key) == null }
+                    .forEach { app -> findFreeCell(p)?.let { (pg, i) -> p[pg][i] = app.key } }
             }
         }
     }
@@ -342,11 +427,8 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun edit(block: Layout.() -> Unit) {
         val l = Layout()
-        val before = shortcutKeys(l)
         l.block()
-        val after = shortcutKeys(l)
-        // Si quitaste un acceso directo del escritorio, se le avisa a Android que ya no está fijado
-        if (after != before && shortcuts.isNotEmpty()) repo.keepPinned(shortcuts, after)
+        // Los accesos directos quitados se sueltan cuando vence el "Deshacer" (ver syncPinned)
         if (l.p != pages) { pages = l.p; store.savePages(l.p, grid.columns, grid.rows) }
         if (l.d != dock) { dock = l.d; store.saveDock(l.d) }
         if (l.f != folders) { folders = l.f.toMap(); store.saveFolders(folders) }
@@ -363,7 +445,9 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         when (target) {
             DropTarget.Uninstall -> appsByKey[key]?.let { uninstall(it) }
 
-            DropTarget.Remove -> edit {
+            DropTarget.Remove -> {
+                val restore = layoutSnapshot()
+                edit {
                 when (source) {
                     is DragSource.FromSlot -> {
                         this[source.slot] = null
@@ -372,6 +456,8 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
                     is DragSource.FromFolder -> takeOutOfFolder(source.folderId, key)
                     DragSource.FromDrawer -> Unit
                 }
+                }
+                if (source !is DragSource.FromDrawer) offerUndo("Se quitó ${labelOf(key)}", restore, ::syncPinned)
             }
 
             is DropTarget.ToSlot -> edit {
@@ -421,10 +507,15 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         (l.p.flatten() + l.d + l.f.values.flatMap { it.apps }).filterNotNull().filter { Keys.isShortcut(it) }.toSet()
 
     /** Quitar lo que hay en una casilla (desde el menú). Si es carpeta, se elimina. */
-    fun removeAt(slot: Slot) = edit {
-        val key = this[slot] ?: return@edit
-        this[slot] = null
-        if (Keys.isFolder(key)) f.remove(Keys.folderId(key))
+    fun removeAt(slot: Slot) {
+        val key = Layout()[slot] ?: return
+        val label = labelOf(key)
+        val restore = layoutSnapshot()
+        edit {
+            this[slot] = null
+            if (Keys.isFolder(key)) f.remove(Keys.folderId(key))
+        }
+        offerUndo("Se quitó $label", restore, ::syncPinned)
     }
 
     fun removeFromFolder(folderId: String, appKey: String) = edit { takeOutOfFolder(folderId, appKey) }
@@ -487,8 +578,14 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun removeWidget(id: Int) {
-        WidgetHub.delete(getApplication(), id)
+        val w = widgets.firstOrNull { it.id == id } ?: return
         saveWidgets(widgets.filter { it.id != id })
+        // El widget se borra de verdad cuando vence el "Deshacer"
+        offerUndo(
+            "Se quitó el widget",
+            undo = { if (widgets.none { it.id == id }) saveWidgets(widgets + w) },
+            onExpire = { if (widgets.none { it.id == id }) WidgetHub.delete(getApplication(), id) },
+        )
     }
 
     /** Si desinstalaste la app de un widget, se quita. */
@@ -559,7 +656,22 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         this[folderId] = f.copy(name = name)
     }
 
-    fun deleteDrawerFolder(folderId: String) = editDrawerFolders { remove(folderId) }
+    fun deleteDrawerFolder(folderId: String) {
+        val f = drawerFolders[folderId] ?: return
+        editDrawerFolders { remove(folderId) }
+        offerUndo("Se eliminó la carpeta ${f.name}", undo = { editDrawerFolders { this[folderId] = f } })
+    }
+
+    // ---------- Apps ocultas ----------
+
+    fun hideApp(app: AppInfo) {
+        prefs.hiddenApps = prefs.hiddenApps + app.key
+        applyCustomizations()
+        offerUndo("${app.label} está oculta", undo = {
+            prefs.hiddenApps = prefs.hiddenApps - app.key
+            applyCustomizations()
+        })
+    }
 
     // =====================================================================
 

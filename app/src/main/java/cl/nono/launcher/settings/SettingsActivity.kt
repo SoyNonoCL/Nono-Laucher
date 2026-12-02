@@ -32,6 +32,9 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Clear
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Face
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Info
@@ -74,6 +77,11 @@ import androidx.compose.ui.unit.dp
 import cl.nono.launcher.Appearance
 import cl.nono.launcher.BuildConfig
 import cl.nono.launcher.GlanceStyle
+import cl.nono.launcher.DockBackground
+import cl.nono.launcher.HomeLook
+import cl.nono.launcher.PageEffect
+import cl.nono.launcher.PageIndicatorStyle
+import cl.nono.launcher.SearchBarPosition
 import cl.nono.launcher.GridSpec
 import cl.nono.launcher.LauncherConfig
 import cl.nono.launcher.LauncherIntents
@@ -90,6 +98,7 @@ import cl.nono.launcher.weather.WeatherRepository
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
+import kotlinx.coroutines.launch
 
 /** "Ajustes de Nono": menú principal con submenús (Escritorio, Íconos, Cajón). */
 class SettingsActivity : ComponentActivity() {
@@ -126,7 +135,51 @@ private enum class Page(val title: String) {
     HOME("Escritorio"),
     ICONS("Íconos"),
     DRAWER("Cajón de apps"),
+    HIDDEN("Apps ocultas"),
+    BACKUP("Copia de seguridad y restaurar"),
 }
+
+/** Lo que encuentra el buscador de Ajustes. */
+private data class SettingEntry(val title: String, val where: String, val page: Page, val keywords: String = "")
+
+private val SETTINGS_INDEX = listOf(
+    SettingEntry("Columnas y filas", "Escritorio › Distribución", Page.HOME, "grilla cuadricula distribucion"),
+    SettingEntry("Pantallas", "Escritorio › Distribución", Page.HOME, "paginas"),
+    SettingEntry("Íconos en el dock", "Escritorio › Distribución", Page.HOME, "dock barra inferior"),
+    SettingEntry("Reloj y diseño de \"De un vistazo\"", "Escritorio", Page.HOME, "reloj hora fecha glance analogico"),
+    SettingEntry("Mostrar clima", "Escritorio", Page.HOME, "tiempo temperatura"),
+    SettingEntry("Tamaño de íconos y texto del escritorio", "Escritorio", Page.HOME, "icono texto sombra lineas nombres"),
+    SettingEntry("Márgenes", "Escritorio › Detalles", Page.HOME, "margen bordes"),
+    SettingEntry("Fondo del dock", "Escritorio › Detalles", Page.HOME, "dock fondo"),
+    SettingEntry("Barra de búsqueda", "Escritorio › Detalles", Page.HOME, "buscar google"),
+    SettingEntry("Parallax del fondo de pantalla", "Escritorio › Detalles", Page.HOME, "fondo desplazamiento"),
+    SettingEntry("Efecto al cambiar de pantalla", "Escritorio › Detalles", Page.HOME, "cubo zoom fundido pila animacion"),
+    SettingEntry("Indicador de páginas", "Escritorio › Detalles", Page.HOME, "puntos linea numero"),
+    SettingEntry("Esquinas de los widgets", "Escritorio › Detalles", Page.HOME, "widget radio redondeado"),
+    SettingEntry("Rotación de la pantalla de inicio", "Escritorio › Detalles", Page.HOME, "girar horizontal"),
+    SettingEntry("Apps nuevas al escritorio", "Escritorio › Detalles", Page.HOME, "instalar nuevas"),
+    SettingEntry("Forma de los íconos", "Íconos", Page.ICONS, "circulo cuadrado squircle lagrima hoja"),
+    SettingEntry("Pack de íconos", "Íconos", Page.ICONS, "pack linex"),
+    SettingEntry("Íconos temáticos", "Íconos", Page.ICONS, "material you monocromo"),
+    SettingEntry("Restablecer íconos elegidos a mano", "Íconos", Page.ICONS),
+    SettingEntry("Columnas del cajón", "Cajón de apps", Page.DRAWER, "cajon grilla"),
+    SettingEntry("Carpetas automáticas por marca", "Cajón de apps", Page.DRAWER, "google microsoft motorola meta"),
+    SettingEntry("Recientes y más usadas", "Cajón de apps", Page.DRAWER, "frecuentes"),
+    SettingEntry("Tamaño de íconos del cajón", "Cajón de apps", Page.DRAWER),
+    SettingEntry("Apps ocultas", "Cajón de apps", Page.HIDDEN, "ocultar esconder"),
+    SettingEntry("Crear copia de seguridad", "Copia de seguridad", Page.BACKUP, "respaldo exportar guardar"),
+    SettingEntry("Restaurar copia", "Copia de seguridad", Page.BACKUP, "importar recuperar"),
+    SettingEntry("Copia automática semanal", "Copia de seguridad", Page.BACKUP, "automatica"),
+    SettingEntry("Restablecer todo", "Copia de seguridad", Page.BACKUP, "borrar reiniciar fabrica"),
+    SettingEntry("Globitos de notificaciones", "Ajustes de Nono", Page.MAIN, "insignias badges numero"),
+    SettingEntry("Buscar actualizaciones", "Ajustes de Nono", Page.MAIN, "version actualizar"),
+    SettingEntry("Ajustes del teléfono", "Ajustes de Nono", Page.MAIN, "android sistema"),
+    SettingEntry("Fondo de pantalla", "Ajustes de Nono", Page.MAIN, "wallpaper"),
+    SettingEntry("Restablecer nombres de apps", "Ajustes de Nono", Page.MAIN, "renombrar"),
+)
+
+private fun normalize(t: String) =
+    java.text.Normalizer.normalize(t, java.text.Normalizer.Form.NFD).replace(Regex("\\p{Mn}+"), "").lowercase()
 
 @Composable
 private fun SettingsRoot(resumeTick: Int, startPage: String?, onExit: () -> Unit) {
@@ -142,7 +195,9 @@ private fun SettingsRoot(resumeTick: Int, startPage: String?, onExit: () -> Unit
         Page.MAIN -> MainPage(prefs, resumeTick, onBack = back, open = { page = it })
         Page.HOME -> HomePage(prefs, onBack = back)
         Page.ICONS -> IconsPage(prefs, onBack = back)
-        Page.DRAWER -> DrawerPage(prefs, onBack = back)
+        Page.DRAWER -> DrawerPage(prefs, onBack = back, open = { page = it })
+        Page.HIDDEN -> HiddenAppsPage(prefs, onBack = { if (first == Page.HIDDEN) onExit() else page = Page.DRAWER })
+        Page.BACKUP -> BackupPage(prefs, onBack = back)
     }
 }
 
@@ -165,7 +220,34 @@ private fun MainPage(prefs: UserPrefs, resumeTick: Int, onBack: () -> Unit, open
         if (canInstall && update is UpdateState.NeedsPermission) UpdateController.installPending(context)
     }
 
+    var query by rememberSaveable { mutableStateOf("") }
     PageScaffold(Page.MAIN.title, onBack, preview = null) {
+        androidx.compose.material3.TextField(
+            value = query,
+            onValueChange = { query = it },
+            singleLine = true,
+            placeholder = { Text("Buscar en ajustes") },
+            leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+            trailingIcon = { if (query.isNotEmpty()) IconButton(onClick = { query = "" }) { Icon(Icons.Default.Clear, "Borrar") } },
+            shape = CircleShape,
+            colors = androidx.compose.material3.TextFieldDefaults.colors(
+                focusedIndicatorColor = Color.Transparent,
+                unfocusedIndicatorColor = Color.Transparent,
+            ),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+        )
+        if (query.isNotBlank()) {
+            val q = normalize(query.trim())
+            val results = SETTINGS_INDEX.filter { normalize(it.title + " " + it.keywords + " " + it.where).contains(q) }
+            if (results.isEmpty()) Hint("No encontré ajustes con \"$query\"")
+            results.forEach { r ->
+                NavItem(r.title, r.where, Icons.Default.Search) {
+                    query = ""
+                    if (r.page != Page.MAIN) open(r.page)
+                }
+            }
+            return@PageScaffold
+        }
         NavItem("Ajustes del teléfono", "Wi-Fi, pantalla, batería, apps y más", Icons.Default.Settings) {
             LauncherIntents.phoneSettings(context)
         }
@@ -174,6 +256,7 @@ private fun MainPage(prefs: UserPrefs, resumeTick: Int, onBack: () -> Unit, open
         NavItem("Íconos", "Forma, pack de íconos, íconos temáticos", Icons.Default.Face) { open(Page.ICONS) }
         NavItem("Cajón de apps", "Columnas y tamaño de íconos", Icons.AutoMirrored.Filled.List) { open(Page.DRAWER) }
         NavItem("Fondo de pantalla", null, Icons.Default.Star) { LauncherIntents.wallpaper(context) }
+        NavItem("Copia de seguridad y restaurar", "Guarda, comparte o recupera toda tu configuración", Icons.Default.Refresh) { open(Page.BACKUP) }
 
         SectionTitle("Notificaciones")
         SwitchSetting("Globitos con número", badgesOn, "Muestra cuántas notificaciones tiene cada app") {
@@ -243,6 +326,10 @@ private fun HomePage(prefs: UserPrefs, onBack: () -> Unit) {
     var weatherOn by remember { mutableStateOf(prefs.weatherEnabled) }
     val shape = remember { prefs.iconShape }
     val icons = rememberPreviewIcons(shape)
+    var look by remember { mutableStateOf(prefs.homeLook) }
+    var rotation by remember { mutableStateOf(prefs.allowRotation) }
+    var newApps by remember { mutableStateOf(prefs.addNewApps) }
+    fun saveLook(l: HomeLook) { look = l; prefs.homeLook = l }
     val locationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
 
     fun saveGrid(g: GridSpec) { grid = g; prefs.gridSpec = g }
@@ -252,7 +339,7 @@ private fun HomePage(prefs: UserPrefs, onBack: () -> Unit) {
         Page.HOME.title, onBack,
         preview = {
             PhoneFrame(widthFraction = 0.42f, transparent = true) {
-                HomePreview(grid, home, style, clock, weatherOn, icons, shape)
+                HomePreview(grid, home, style, clock, weatherOn, icons, shape, look)
             }
         },
     ) {
@@ -292,6 +379,49 @@ private fun HomePage(prefs: UserPrefs, onBack: () -> Unit) {
 
         SectionTitle("Íconos del escritorio")
         AppearanceSettings(home, ::saveHome)
+
+        SectionTitle("Márgenes")
+        SliderSetting("Margen lateral", look.marginH, 0..40, step = 2, suffix = " dp") { saveLook(look.copy(marginH = it)) }
+        SliderSetting("Margen arriba y abajo", look.marginV, 0..40, step = 2, suffix = " dp") { saveLook(look.copy(marginV = it)) }
+
+        SectionTitle("Dock")
+        ChoiceRow("Fondo", DockBackground.entries, look.dockBackground, { it.label }) { saveLook(look.copy(dockBackground = it)) }
+        if (look.dockBackground != DockBackground.NONE) {
+            SliderSetting("Curvatura de esquinas", look.dockRadius, 0..40, step = 2, suffix = " dp") { saveLook(look.copy(dockRadius = it)) }
+        }
+
+        SectionTitle("Barra de búsqueda")
+        ChoiceRow("Posición", SearchBarPosition.entries, look.searchBar, { it.label }) { saveLook(look.copy(searchBar = it)) }
+
+        SectionTitle("Pantallas")
+        ChoiceRow("Efecto al cambiar de pantalla", PageEffect.entries, look.effect, { it.label }) { saveLook(look.copy(effect = it)) }
+        ChoiceRow("Indicador de páginas", PageIndicatorStyle.entries, look.indicator, { it.label }) { saveLook(look.copy(indicator = it)) }
+        SwitchSetting("Parallax del fondo de pantalla", look.parallax, "El fondo se mueve un poco al cambiar de pantalla (si tu fondo es más ancho que la pantalla)") {
+            saveLook(look.copy(parallax = it))
+        }
+
+        SectionTitle("Widgets")
+        SliderSetting("Esquinas redondeadas", look.widgetRadius, 0..32, step = 2, suffix = " dp") { saveLook(look.copy(widgetRadius = it)) }
+
+        SectionTitle("General")
+        SwitchSetting("Agregar apps nuevas al escritorio", newApps, "Las apps que instales aparecen solas en el primer espacio libre") {
+            newApps = it; prefs.addNewApps = it
+        }
+        SwitchSetting("Permitir rotación", rotation, "Girar la pantalla de inicio al poner el teléfono horizontal") {
+            rotation = it; prefs.allowRotation = it
+        }
+    }
+}
+
+/** Fila de opciones para elegir una (chips que se desplazan). */
+@Composable
+private fun <T> ChoiceRow(title: String, options: List<T>, selected: T, label: (T) -> String, onPick: (T) -> Unit) {
+    Text(title, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(start = 16.dp, top = 8.dp))
+    Row(
+        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        options.forEach { o -> FilterChip(selected = o == selected, onClick = { onPick(o) }, label = { Text(label(o)) }) }
     }
 }
 
@@ -393,7 +523,7 @@ private fun IconsPage(prefs: UserPrefs, onBack: () -> Unit) {
 // =====================================================================
 
 @Composable
-private fun DrawerPage(prefs: UserPrefs, onBack: () -> Unit) {
+private fun DrawerPage(prefs: UserPrefs, onBack: () -> Unit, open: (Page) -> Unit) {
     var cols by remember { mutableIntStateOf(prefs.drawerColumns) }
     var drawer by remember { mutableStateOf(prefs.appearance(UserPrefs.DRAWER)) }
     var autoFolders by remember { mutableStateOf(prefs.autoFolders) }
@@ -419,6 +549,9 @@ private fun DrawerPage(prefs: UserPrefs, onBack: () -> Unit) {
             NavItem("Devolver apps a las carpetas automáticas", "Las que sacaste a mano vuelven a su carpeta", Icons.Default.Refresh) {
                 prefs.autoFolderExcluded = emptySet()
             }
+        }
+        NavItem("Apps ocultas", "${prefs.hiddenApps.size} ocultas · no salen en el cajón ni en la búsqueda", Icons.Default.Close) {
+            open(Page.HIDDEN)
         }
         SectionTitle("Íconos del cajón")
         AppearanceSettings(drawer) { drawer = it; prefs.setAppearance(UserPrefs.DRAWER, it) }
@@ -596,4 +729,190 @@ private fun updateText(state: UpdateState): String = when (state) {
     is UpdateState.Installing -> "Instalando ${state.release.name}…"
     is UpdateState.NeedsPermission -> "Hay una versión nueva (${state.release.name}). Falta el permiso de instalar"
     is UpdateState.Error -> "No se pudo: ${state.message}"
+}
+
+// =====================================================================
+//  Copia de seguridad y restaurar
+// =====================================================================
+
+/** Reinicia Nono para que cargue la configuración nueva. */
+private fun restartNono(context: android.content.Context) {
+    context.packageManager.getLaunchIntentForPackage(context.packageName)?.let {
+        context.startActivity(it.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK or android.content.Intent.FLAG_ACTIVITY_CLEAR_TASK))
+    }
+    Runtime.getRuntime().exit(0)
+}
+
+@Composable
+private fun BackupPage(prefs: UserPrefs, onBack: () -> Unit) {
+    val context = LocalContext.current
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    var status by remember { mutableStateOf<String?>(null) }
+    var pendingRestore by remember { mutableStateOf<String?>(null) }
+    var confirmReset by remember { mutableStateOf(false) }
+    var folder by remember { mutableStateOf(prefs.autoBackupFolder) }
+    var last by remember { mutableStateOf(prefs.lastAutoBackup) }
+
+    val create = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+        if (uri != null) scope.launch {
+            status = if (cl.nono.launcher.data.BackupManager.writeTo(context, uri)) "Copia guardada ✓" else "No se pudo guardar la copia"
+        }
+    }
+    val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) scope.launch {
+            val text = cl.nono.launcher.data.BackupManager.readFrom(context, uri)
+            if (text == null) status = "No se pudo leer el archivo" else pendingRestore = text
+        }
+    }
+    val chooseFolder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        if (uri != null) {
+            runCatching {
+                context.contentResolver.takePersistableUriPermission(
+                    uri,
+                    android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
+                )
+            }
+            prefs.autoBackupFolder = uri.toString()
+            folder = uri.toString()
+            scope.launch {
+                val ok = cl.nono.launcher.data.BackupManager.autoBackupIfDue(context, prefs, force = true)
+                last = prefs.lastAutoBackup
+                status = if (ok) "Copia semanal activada. Ya se hizo la primera ✓" else "No se pudo escribir en esa carpeta"
+            }
+        }
+    }
+
+    PageScaffold(Page.BACKUP.title, onBack, preview = null) {
+        status?.let {
+            Text(
+                it,
+                color = MaterialTheme.colorScheme.primary,
+                style = MaterialTheme.typography.bodyLarge,
+                modifier = Modifier.padding(16.dp),
+            )
+        }
+        SectionTitle("Copia manual")
+        NavItem("Crear copia de seguridad", "Guarda un archivo con toda tu configuración", Icons.Default.Home) {
+            create.launch(cl.nono.launcher.data.BackupManager.fileName())
+        }
+        NavItem("Compartir copia", "Envíala por WhatsApp, correo o guárdala en Drive", Icons.Default.Star) {
+            val file = cl.nono.launcher.data.BackupManager.shareFile(context)
+            val uri = androidx.core.content.FileProvider.getUriForFile(context, context.packageName + ".files", file)
+            val send = android.content.Intent(android.content.Intent.ACTION_SEND)
+                .setType("application/json")
+                .putExtra(android.content.Intent.EXTRA_STREAM, uri)
+                .addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            context.startActivity(android.content.Intent.createChooser(send, "Compartir copia de Nono"))
+        }
+        NavItem("Restaurar copia", "Elige un archivo de copia; reemplaza la configuración actual", Icons.Default.Refresh) {
+            pick.launch(arrayOf("application/json", "application/octet-stream", "text/plain", "*/*"))
+        }
+
+        SectionTitle("Copia automática semanal")
+        if (folder == null) {
+            NavItem("Activar copia semanal", "Elige una carpeta (Descargas, Drive…). Se guardan las últimas 4", Icons.Default.Settings) {
+                chooseFolder.launch(null)
+            }
+        } else {
+            val name = remember(folder) {
+                runCatching { androidx.documentfile.provider.DocumentFile.fromTreeUri(context, android.net.Uri.parse(folder))?.name }.getOrNull()
+            }
+            val date = if (last > 0) java.text.SimpleDateFormat("d 'de' MMMM, HH:mm", java.util.Locale.getDefault()).format(java.util.Date(last)) else "nunca"
+            ListItem(
+                headlineContent = { Text("Carpeta: ${name ?: "elegida"}") },
+                supportingContent = { Text("Última copia: $date") },
+                leadingContent = { Icon(Icons.Default.Settings, null, tint = MaterialTheme.colorScheme.primary) },
+                colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+            )
+            NavItem("Hacer una copia ahora", null, Icons.Default.Refresh) {
+                scope.launch {
+                    val ok = cl.nono.launcher.data.BackupManager.autoBackupIfDue(context, prefs, force = true)
+                    last = prefs.lastAutoBackup
+                    status = if (ok) "Copia guardada ✓" else "No se pudo escribir en la carpeta"
+                }
+            }
+            NavItem("Cambiar carpeta", null, Icons.Default.Edit) { chooseFolder.launch(null) }
+            NavItem("Desactivar copia semanal", null, Icons.Default.Close) {
+                prefs.autoBackupFolder = null
+                folder = null
+            }
+        }
+        Hint("La copia incluye escritorio, dock, carpetas, nombres, categorías, íconos (también los de galería) y todos los ajustes. Los widgets no se pueden copiar: hay que volver a agregarlos.")
+
+        SectionTitle("Empezar de cero")
+        WarningItem("Restablecer todo", "Borra tu configuración y deja Nono como recién instalado") { confirmReset = true }
+    }
+
+    pendingRestore?.let { json ->
+        AlertDialog(
+            onDismissRequest = { pendingRestore = null },
+            title = { Text("¿Restaurar esta copia?") },
+            text = { Text("Se reemplaza tu configuración actual por la de la copia. Nono se va a reiniciar.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    pendingRestore = null
+                    runCatching { cl.nono.launcher.data.BackupManager.restore(context, json) }
+                        .onSuccess { restartNono(context) }
+                        .onFailure { status = it.message ?: "No se pudo restaurar" }
+                }) { Text("Restaurar") }
+            },
+            dismissButton = { TextButton(onClick = { pendingRestore = null }) { Text("Cancelar") } },
+        )
+    }
+    if (confirmReset) {
+        AlertDialog(
+            onDismissRequest = { confirmReset = false },
+            title = { Text("¿Restablecer todo?") },
+            text = { Text("Se borran tu escritorio, carpetas, nombres, íconos y ajustes. Te recomiendo crear una copia antes. Nono se va a reiniciar.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    cl.nono.launcher.data.BackupManager.reset(context)
+                    restartNono(context)
+                }) { Text("Restablecer", color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = { TextButton(onClick = { confirmReset = false }) { Text("Cancelar") } },
+        )
+    }
+}
+
+// =====================================================================
+//  Apps ocultas
+// =====================================================================
+
+@Composable
+private fun HiddenAppsPage(prefs: UserPrefs, onBack: () -> Unit) {
+    val context = LocalContext.current
+    var hidden by remember { mutableStateOf(prefs.hiddenApps) }
+    val apps by produceState<List<cl.nono.launcher.data.AppInfo>?>(null) {
+        value = cl.nono.launcher.data.AppRepository(context, prefs).loadApps().let { list ->
+            val labels = prefs.customLabels()
+            list.map { it.copy(label = labels[it.key] ?: it.originalLabel) }.sortedBy { it.label.lowercase() }
+        }
+    }
+    PageScaffold(Page.HIDDEN.title, onBack, preview = null) {
+        Hint("Las apps ocultas no aparecen en el cajón ni en la búsqueda. Si ya estaban en el escritorio, ahí se quedan.")
+        val list = apps
+        if (list == null) {
+            Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) {
+                androidx.compose.material3.CircularProgressIndicator()
+            }
+        } else {
+            // Primero las ocultas
+            list.sortedBy { it.key !in hidden }.forEach { app ->
+                val isHidden = app.key in hidden
+                ListItem(
+                    headlineContent = { Text(app.label + if (app.isWork) " (trabajo)" else "") },
+                    leadingContent = { Image(app.icon, null, Modifier.size(36.dp)) },
+                    trailingContent = {
+                        Switch(checked = isHidden, onCheckedChange = {
+                            hidden = if (it) hidden + app.key else hidden - app.key
+                            prefs.hiddenApps = hidden
+                        })
+                    },
+                    supportingContent = if (isHidden) ({ Text("Oculta") }) else null,
+                    colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                )
+            }
+        }
+    }
 }

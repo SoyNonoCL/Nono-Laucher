@@ -32,6 +32,31 @@ data class GridSpec(
     fun isReserved(page: Int, index: Int): Boolean = page == 0 && index < columns * reservedRows
 }
 
+/** Fondo del dock. */
+enum class DockBackground(val label: String) { NONE("Sin fondo"), LIGHT("Translúcido claro"), DARK("Translúcido oscuro"), THEME("Color del tema") }
+
+/** Dónde va la barra de búsqueda. */
+enum class SearchBarPosition(val label: String) { BOTTOM("Bajo el dock"), TOP("Arriba"), HIDDEN("Oculta") }
+
+/** Indicador de pantallas. */
+enum class PageIndicatorStyle(val label: String) { DOTS("Puntos"), LINE("Línea"), NUMBER("Número"), NONE("Ninguno") }
+
+/** Efecto al pasar de una pantalla a otra. */
+enum class PageEffect(val label: String) { NORMAL("Normal"), FADE("Fundido"), CUBE("Cubo"), ZOOM("Zoom"), STACK("Pila") }
+
+/** Detalles del escritorio (paquete K). */
+data class HomeLook(
+    val marginH: Int = 8,
+    val marginV: Int = 8,
+    val dockBackground: DockBackground = DockBackground.NONE,
+    val dockRadius: Int = 28,
+    val searchBar: SearchBarPosition = SearchBarPosition.BOTTOM,
+    val indicator: PageIndicatorStyle = PageIndicatorStyle.DOTS,
+    val effect: PageEffect = PageEffect.NORMAL,
+    val parallax: Boolean = true,
+    val widgetRadius: Int = 0,
+)
+
 /** Diseños del reloj de "De un vistazo". */
 enum class GlanceStyle(val label: String) {
     PIXEL("Pixel clásico"),

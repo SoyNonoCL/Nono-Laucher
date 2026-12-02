@@ -50,6 +50,10 @@ import androidx.compose.ui.unit.sp
 import cl.nono.launcher.Appearance
 import cl.nono.launcher.GlanceStyle
 import cl.nono.launcher.GridSpec
+import cl.nono.launcher.DockBackground
+import cl.nono.launcher.HomeLook
+import cl.nono.launcher.PageIndicatorStyle
+import cl.nono.launcher.SearchBarPosition
 import cl.nono.launcher.icons.IconRenderer
 import cl.nono.launcher.icons.IconShape
 import cl.nono.launcher.ui.AtAGlance
@@ -150,9 +154,21 @@ fun HomePreview(
     showWeather: Boolean,
     icons: List<Pair<String, ImageBitmap>>,
     shapeForFolders: IconShape,
+    look: HomeLook = HomeLook(),
 ) {
+    val searchPill = @Composable { top: Boolean ->
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = if (top) 0.dp else 6.dp)
+                .height(54.dp)
+                .clip(CircleShape)
+                .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.95f)),
+        )
+    }
     Column(Modifier.fillMaxSize().padding(top = 32.dp, bottom = 20.dp)) {
-        BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().padding(8.dp)) {
+        if (look.searchBar == SearchBarPosition.TOP) searchPill(true)
+        BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().padding(horizontal = look.marginH.dp, vertical = look.marginV.dp)) {
             val cellW: Dp = maxWidth / grid.columns
             val cellH: Dp = maxHeight / grid.rows
             AtAGlance(
@@ -179,21 +195,39 @@ fun HomePreview(
             for (r in 0..grid.rows) Box(Modifier.offset(0.dp, cellH * r).size(maxWidth, 1.dp).background(Color.White.copy(alpha = 0.15f)))
             for (c in 0..grid.columns) Box(Modifier.offset(cellW * c, 0.dp).size(1.dp, maxHeight).background(Color.White.copy(alpha = 0.15f)))
         }
-        Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        // Indicador de páginas
+        when (look.indicator) {
+            PageIndicatorStyle.DOTS -> Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), horizontalArrangement = Arrangement.Center) {
+                repeat(grid.pages) { i ->
+                    Box(Modifier.padding(horizontal = 3.dp).size(6.dp).clip(CircleShape).background(Color.White.copy(alpha = if (i == 0) 0.95f else 0.4f)))
+                }
+            }
+            PageIndicatorStyle.LINE -> Box(Modifier.fillMaxWidth().padding(vertical = 8.dp), contentAlignment = Alignment.Center) {
+                Box(Modifier.size(72.dp, 3.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.3f))) {
+                    Box(Modifier.size(72.dp / grid.pages, 3.dp).clip(CircleShape).background(Color.White))
+                }
+            }
+            PageIndicatorStyle.NUMBER -> Text("1 / ${grid.pages}", style = wallpaperText.copy(fontSize = 12.sp), textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
+            PageIndicatorStyle.NONE -> Spacer(Modifier.height(18.dp))
+        }
+        val dockBg = when (look.dockBackground) {
+            DockBackground.NONE -> Color.Transparent
+            DockBackground.LIGHT -> Color.White.copy(alpha = 0.22f)
+            DockBackground.DARK -> Color.Black.copy(alpha = 0.32f)
+            DockBackground.THEME -> MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.9f)
+        }
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = (look.marginH + 4).dp)
+                .clip(RoundedCornerShape(look.dockRadius.dp)).background(dockBg),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             repeat(grid.dockSize) { i ->
                 Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
                     PreviewIcon(icons.getOrNull(icons.size - 1 - i), home, onWallpaper = true, showLabel = false)
                 }
             }
         }
-        Box(
-            Modifier
-                .fillMaxWidth()
-                .padding(start = 16.dp, end = 16.dp, top = 6.dp)
-                .height(54.dp)
-                .clip(CircleShape)
-                .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.95f)),
-        )
+        if (look.searchBar == SearchBarPosition.BOTTOM) searchPill(false)
     }
 }
 

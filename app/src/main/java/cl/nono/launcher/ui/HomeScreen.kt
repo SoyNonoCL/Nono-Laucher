@@ -45,7 +45,16 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
+import cl.nono.launcher.DockBackground
 import cl.nono.launcher.GridSpec
+import cl.nono.launcher.HomeLook
+import cl.nono.launcher.PageEffect
+import cl.nono.launcher.PageIndicatorStyle
+import cl.nono.launcher.SearchBarPosition
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.sp
 import cl.nono.launcher.R
 import cl.nono.launcher.data.AppInfo
 import cl.nono.launcher.data.DragSource
@@ -86,6 +95,7 @@ fun HomeScreen(
     editOverlay: @Composable (item: WidgetItem, cellW: Dp, cellH: Dp) -> Unit = { _, _, _ -> },
     onGridMeasured: (origin: Offset, cellWpx: Float, cellHpx: Float) -> Unit = { _, _, _ -> },
     onEmptyTap: () -> Unit = {},
+    look: HomeLook = HomeLook(),
 ) {
     val openDrawer by rememberUpdatedState(onOpenDrawer)
     val measured by rememberUpdatedState(onGridMeasured)
@@ -108,6 +118,8 @@ fun HomeScreen(
                 ) { _, dragAmount -> total += dragAmount }
             },
     ) {
+        if (look.searchBar == SearchBarPosition.TOP) SearchBar(onSearch = onSearch, onVoiceSearch = onVoiceSearch, top = true)
+
         HorizontalPager(
             state = pagerState,
             beyondViewportPageCount = 1,
@@ -117,7 +129,8 @@ fun HomeScreen(
             BoxWithConstraints(
                 Modifier
                     .fillMaxSize()
-                    .padding(8.dp)
+                    .pageEffect(look.effect, pagerState, page)
+                    .padding(horizontal = look.marginH.dp, vertical = look.marginV.dp)
                     .onGloballyPositioned {
                         if (page == pagerState.currentPage) {
                             measured(it.positionInRoot(), it.size.width / grid.columns.toFloat(), it.size.height / grid.rows.toFloat())
@@ -169,11 +182,14 @@ fun HomeScreen(
             }
         }
 
-        PageIndicator(count = pages.size, current = pagerState.currentPage)
+        PageIndicator(count = pages.size, current = pagerState.currentPage, style = look.indicator, fraction = pagerState.currentPageOffsetFraction)
 
         // Dock estilo Pixel: sin fondo y sin nombres
         Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = (look.marginH + 4).dp)
+                .dockBackground(look),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             dock.forEachIndexed { index, key ->
@@ -181,9 +197,47 @@ fun HomeScreen(
             }
         }
 
-        SearchBar(onSearch = onSearch, onVoiceSearch = onVoiceSearch)
+        if (look.searchBar == SearchBarPosition.BOTTOM) SearchBar(onSearch = onSearch, onVoiceSearch = onVoiceSearch)
+        else Spacer(Modifier.height(12.dp))
     }
 }
+
+/** Fondo del dock elegido en Ajustes. */
+@Composable
+private fun Modifier.dockBackground(look: HomeLook): Modifier {
+    val color = when (look.dockBackground) {
+        DockBackground.NONE -> return this
+        DockBackground.LIGHT -> Color.White.copy(alpha = 0.22f)
+        DockBackground.DARK -> Color.Black.copy(alpha = 0.32f)
+        DockBackground.THEME -> MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.9f)
+    }
+    return this.clip(RoundedCornerShape(look.dockRadius.dp)).background(color).padding(horizontal = 4.dp, vertical = 2.dp)
+}
+
+/** Efecto al pasar de pantalla (fundido, cubo, zoom, pila). */
+private fun Modifier.pageEffect(effect: PageEffect, state: PagerState, page: Int): Modifier =
+    if (effect == PageEffect.NORMAL) this else graphicsLayer {
+        val o = (state.currentPage - page) + state.currentPageOffsetFraction
+        val a = kotlin.math.abs(o).coerceIn(0f, 1f)
+        when (effect) {
+            PageEffect.FADE -> alpha = 1f - a
+            PageEffect.ZOOM -> {
+                scaleX = 1f - 0.15f * a; scaleY = 1f - 0.15f * a; alpha = 1f - 0.5f * a
+            }
+            PageEffect.CUBE -> {
+                cameraDistance = 12f * density
+                transformOrigin = TransformOrigin(if (o > 0) 1f else 0f, 0.5f)
+                rotationY = -90f * o.coerceIn(-1f, 1f)
+            }
+            PageEffect.STACK -> if (o < 0) {
+                // La pantalla que entra aparece "desde atrás"
+                translationX = o * size.width
+                val s = 0.85f + 0.15f * (1f - a)
+                scaleX = s; scaleY = s; alpha = 1f - a
+            }
+            PageEffect.NORMAL -> Unit
+        }
+    }
 
 /** Lugar donde caería un widget mientras lo arrastras. */
 data class WidgetPreview(val page: Int, val col: Int, val row: Int, val spanX: Int, val spanY: Int, val valid: Boolean)
@@ -230,7 +284,33 @@ private fun SlotCell(
 }
 
 @Composable
-private fun PageIndicator(count: Int, current: Int) {
+private fun PageIndicator(count: Int, current: Int, style: PageIndicatorStyle = PageIndicatorStyle.DOTS, fraction: Float = 0f) {
+    if (count <= 1 || style == PageIndicatorStyle.NONE) { Spacer(Modifier.height(18.dp)); return }
+    if (style == PageIndicatorStyle.NUMBER) {
+        Text(
+            "${current + 1} / $count",
+            style = WallpaperTextStyle.copy(fontSize = 12.sp),
+            textAlign = TextAlign.Center,
+            modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
+        )
+        return
+    }
+    if (style == PageIndicatorStyle.LINE) {
+        val track = 72.dp
+        val seg = track / count
+        Box(Modifier.fillMaxWidth().padding(vertical = 8.dp), contentAlignment = Alignment.Center) {
+            Box(Modifier.size(track, 3.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.3f))) {
+                Box(
+                    Modifier
+                        .offset(x = seg * (current + fraction).coerceIn(0f, (count - 1).toFloat()))
+                        .size(seg, 3.dp)
+                        .clip(CircleShape)
+                        .background(Color.White),
+                )
+            }
+        }
+        return
+    }
     Row(
         modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
         horizontalArrangement = Arrangement.Center,
@@ -249,11 +329,11 @@ private fun PageIndicator(count: Int, current: Int) {
 
 /** Barra de búsqueda de abajo (abre la búsqueda de Google). */
 @Composable
-private fun SearchBar(onSearch: () -> Unit, onVoiceSearch: () -> Unit) {
+private fun SearchBar(onSearch: () -> Unit, onVoiceSearch: () -> Unit, top: Boolean = false) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 12.dp)
+            .padding(start = 16.dp, end = 16.dp, top = if (top) 8.dp else 4.dp, bottom = if (top) 4.dp else 12.dp)
             .height(54.dp)
             .clip(CircleShape)
             .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.95f))

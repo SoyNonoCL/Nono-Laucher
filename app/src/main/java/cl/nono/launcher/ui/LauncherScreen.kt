@@ -24,6 +24,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
@@ -311,6 +313,21 @@ fun LauncherScreen(viewModel: LauncherViewModel, homePresses: Int) {
         }
     }
 
+    // Parallax: el fondo de pantalla se mueve un poco al cambiar de pantalla
+    val wallpaperManager = remember { android.app.WallpaperManager.getInstance(context) }
+    val parallax = viewModel.homeLook.parallax
+    LaunchedEffect(parallax) {
+        androidx.compose.runtime.snapshotFlow { pagerState.currentPage + pagerState.currentPageOffsetFraction to pagerState.pageCount }
+            .collect { (pos, n) ->
+                val token = view.windowToken ?: return@collect
+                val x = if (!parallax || n <= 1) 0.5f else (pos / (n - 1)).coerceIn(0f, 1f)
+                runCatching {
+                    wallpaperManager.setWallpaperOffsetSteps(if (n > 1) 1f / (n - 1) else 1f, 1f)
+                    wallpaperManager.setWallpaperOffsets(token, x, 0.5f)
+                }
+            }
+    }
+
     // Botón "Inicio": cierra lo abierto o vuelve a la primera pantalla
     LaunchedEffect(homePresses) {
         if (homePresses > 0) {
@@ -398,6 +415,7 @@ fun LauncherScreen(viewModel: LauncherViewModel, homePresses: Int) {
             widgets = viewModel.widgets,
             widgetContent = { item, modifier, w, h ->
                 WidgetBox(
+                    radius = viewModel.homeLook.widgetRadius,
                     item = item,
                     dimmed = widgetDrag?.widgetId == item.id,
                     menuOpen = widgetMenuFor == item.id,
@@ -460,6 +478,7 @@ fun LauncherScreen(viewModel: LauncherViewModel, homePresses: Int) {
             },
             onGridMeasured = { origin, w, h -> metrics.origin = origin; metrics.cellW = w; metrics.cellH = h },
             onEmptyTap = { editingWidget = null },
+            look = viewModel.homeLook,
         )
 
         // ----- Cajón de apps -----
@@ -499,6 +518,7 @@ fun LauncherScreen(viewModel: LauncherViewModel, homePresses: Int) {
                         MenuAction("Añadir al dock", Icons.Default.Home) { viewModel.addToDock(app) },
                         MenuAction("Agregar a carpeta", Icons.AutoMirrored.Filled.List) { drawerFolderFor = app },
                         MenuAction("Cambiar categoría", Icons.Default.Star) { categoryFor = app },
+                        MenuAction("Ocultar app", Icons.Default.Close) { viewModel.hideApp(app) },
                         rename(app),
                         changeIcon(app),
                         appInfo(app),
@@ -669,6 +689,28 @@ fun LauncherScreen(viewModel: LauncherViewModel, homePresses: Int) {
             }
         }
 
+        // ----- Barra "Deshacer" (al quitar algo) -----
+        val undo = viewModel.undoAction
+        AnimatedVisibility(
+            visible = undo != null,
+            enter = fadeIn() + slideInVertically(initialOffsetY = { it }),
+            exit = fadeOut() + slideOutVertically(targetOffsetY = { it }),
+            modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 150.dp),
+        ) {
+            Surface(shape = CircleShape, color = MaterialTheme.colorScheme.inverseSurface, tonalElevation = 6.dp) {
+                Row(Modifier.padding(start = 20.dp, end = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        undo?.message.orEmpty(),
+                        color = MaterialTheme.colorScheme.inverseOnSurface,
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                    TextButton(onClick = { viewModel.undo() }) {
+                        Text("DESHACER", color = MaterialTheme.colorScheme.inversePrimary)
+                    }
+                }
+            }
+        }
+
         // ----- Aviso pequeño arriba mientras se actualiza sola -----
         val progressText = when (val s = update) {
             is UpdateState.Downloading -> "Actualizando Nono… ${(s.progress * 100).toInt()} %"
@@ -832,6 +874,7 @@ private class TopLeft { var value = Offset.Zero }
 /** Muestra el widget de Android dentro de Compose. */
 @Composable
 private fun WidgetBox(
+    radius: Int,
     item: WidgetItem,
     dimmed: Boolean,
     menuOpen: Boolean,
@@ -856,6 +899,7 @@ private fun WidgetBox(
             update = { v -> (v as? NonoWidgetHostView)?.listener = listener { topLeft.value } },
             modifier = Modifier
                 .fillMaxSize()
+                .then(if (radius > 0) Modifier.clip(RoundedCornerShape(radius.dp)) else Modifier)
                 .graphicsLayer { alpha = if (dimmed) 0.35f else 1f },
         )
     }

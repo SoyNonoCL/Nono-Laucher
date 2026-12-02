@@ -2,7 +2,12 @@ package cl.nono.launcher.data
 
 import android.content.Context
 import cl.nono.launcher.Appearance
+import cl.nono.launcher.DockBackground
 import cl.nono.launcher.GlanceStyle
+import cl.nono.launcher.HomeLook
+import cl.nono.launcher.PageEffect
+import cl.nono.launcher.PageIndicatorStyle
+import cl.nono.launcher.SearchBarPosition
 import cl.nono.launcher.GridSpec
 import cl.nono.launcher.icons.IconShape
 
@@ -117,6 +122,55 @@ class UserPrefs(context: Context) {
     fun setCategory(key: String, category: String?) {
         categories.edit().apply { if (category == null) remove(key) else putString(key, category) }.apply()
     }
+
+    // ---------- Detalles del escritorio ----------
+
+    var homeLook: HomeLook
+        get() = HomeLook(
+            marginH = int("look_margin_h", 8),
+            marginV = int("look_margin_v", 8),
+            dockBackground = runCatching { DockBackground.valueOf(settings.getString("look_dock_bg", null)!!) }.getOrDefault(DockBackground.NONE),
+            dockRadius = int("look_dock_radius", 28),
+            searchBar = runCatching { SearchBarPosition.valueOf(settings.getString("look_search", null)!!) }.getOrDefault(SearchBarPosition.BOTTOM),
+            indicator = runCatching { PageIndicatorStyle.valueOf(settings.getString("look_indicator", null)!!) }.getOrDefault(PageIndicatorStyle.DOTS),
+            effect = runCatching { PageEffect.valueOf(settings.getString("look_effect", null)!!) }.getOrDefault(PageEffect.NORMAL),
+            parallax = bool("look_parallax", true),
+            widgetRadius = int("look_widget_radius", 0),
+        )
+        set(l) {
+            settings.edit()
+                .putInt("look_margin_h", l.marginH).putInt("look_margin_v", l.marginV)
+                .putString("look_dock_bg", l.dockBackground.name).putInt("look_dock_radius", l.dockRadius)
+                .putString("look_search", l.searchBar.name).putString("look_indicator", l.indicator.name)
+                .putString("look_effect", l.effect.name).putBoolean("look_parallax", l.parallax)
+                .putInt("look_widget_radius", l.widgetRadius)
+                .apply()
+        }
+
+    var allowRotation: Boolean
+        get() = bool("allow_rotation", false)
+        set(value) = put("allow_rotation", value)
+
+    /** Apps nuevas → al escritorio (como Pixel). */
+    var addNewApps: Boolean
+        get() = bool("add_new_apps", true)
+        set(value) = put("add_new_apps", value)
+
+    /** Apps que no se muestran en el cajón ni en la búsqueda. */
+    var hiddenApps: Set<String>
+        get() = settings.getStringSet("hidden_apps", emptySet()).orEmpty()
+        set(value) = settings.edit().putStringSet("hidden_apps", value).apply()
+
+    // ---------- Copias de seguridad ----------
+
+    /** Carpeta elegida para la copia semanal (o null). */
+    var autoBackupFolder: String?
+        get() = settings.getString("auto_backup_folder", null)
+        set(value) = settings.edit().putString("auto_backup_folder", value).apply()
+
+    var lastAutoBackup: Long
+        get() = settings.getLong("last_auto_backup", 0L)
+        set(value) = put("last_auto_backup", value)
 
     // ---------- Cajón ----------
 

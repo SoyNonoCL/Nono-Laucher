@@ -68,6 +68,11 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        // Rotación de la pantalla de inicio (Ajustes de Nono → Escritorio)
+        requestedOrientation = if (cl.nono.launcher.data.UserPrefs(this).allowRotation)
+            android.content.pm.ActivityInfo.SCREEN_ORIENTATION_USER
+        else
+            android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
         viewModel.onResume()
     }
 
