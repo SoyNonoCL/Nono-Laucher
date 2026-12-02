@@ -7,6 +7,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import cl.nono.launcher.badges.Badges
 import cl.nono.launcher.data.AppCategories
 import cl.nono.launcher.data.AppInfo
 import cl.nono.launcher.data.AppRepository
@@ -86,6 +87,10 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         private set
     var weatherEnabled by mutableStateOf(prefs.weatherEnabled)
         private set
+
+    /** Globitos de notificaciones activados (y con permiso). */
+    var badgesOn by mutableStateOf(false)
+        private set
     private var lastWeatherFetch = 0L
 
     private val unregisterChanges = repo.registerChanges { refreshApps() }
@@ -105,6 +110,8 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
     /** Cada vez que vuelves a la pantalla de inicio. */
     fun onResume() {
         weatherEnabled = prefs.weatherEnabled
+        badgesOn = prefs.badgesEnabled && Badges.hasPermission(getApplication())
+        if (badgesOn) Badges.reconnect(getApplication())
         homeAppearance = prefs.appearance(UserPrefs.HOME)
         drawerAppearance = prefs.appearance(UserPrefs.DRAWER)
         drawerColumns = prefs.drawerColumns

@@ -10,6 +10,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -28,6 +30,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -38,6 +41,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -48,6 +52,31 @@ import cl.nono.launcher.Appearance
 import cl.nono.launcher.data.AppInfo
 import cl.nono.launcher.data.Folder
 import cl.nono.launcher.data.Keys
+
+/** Cantidad de notificaciones por app (vacío si los globitos están apagados). */
+val LocalBadges = staticCompositionLocalOf<Map<String, Int>> { emptyMap() }
+
+/** Globito rojo con el número, arriba a la derecha del ícono. */
+@Composable
+private fun BadgeBubble(count: Int, iconSize: Dp, modifier: Modifier = Modifier) {
+    if (count <= 0) return
+    val size = (iconSize * 0.38f).coerceAtLeast(16.dp)
+    Box(
+        modifier = modifier
+            .defaultMinSize(minWidth = size, minHeight = size)
+            .clip(CircleShape)
+            .background(MaterialTheme.colorScheme.error)
+            .padding(horizontal = 4.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = if (count > 99) "99+" else count.toString(),
+            color = MaterialTheme.colorScheme.onError,
+            style = TextStyle(fontSize = (size.value * 0.55f).sp, fontWeight = FontWeight.Bold, lineHeight = (size.value * 0.6f).sp),
+            maxLines = 1,
+        )
+    }
+}
 
 /** Una opción del menú que aparece al mantener presionado. */
 data class MenuAction(val label: String, val icon: ImageVector, val onClick: () -> Unit)
@@ -149,7 +178,14 @@ fun AppVisual(app: AppInfo, style: IconStyle) {
         modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Image(bitmap = app.icon, contentDescription = app.label, modifier = Modifier.size(style.iconSize))
+        Box {
+            Image(bitmap = app.icon, contentDescription = app.label, modifier = Modifier.size(style.iconSize))
+            BadgeBubble(
+                count = LocalBadges.current[app.badgeKey] ?: 0,
+                iconSize = style.iconSize,
+                modifier = Modifier.align(Alignment.TopEnd).offset(x = 6.dp, y = (-4).dp),
+            )
+        }
         ItemLabel(app.label, style)
     }
 }
@@ -163,6 +199,7 @@ fun FolderVisual(folder: Folder, appsByKey: Map<String, AppInfo>, style: IconSty
         modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
+        Box {
         Box(
             modifier = Modifier.size(style.iconSize).clip(CircleShape).background(bg),
             contentAlignment = Alignment.Center,
@@ -182,7 +219,18 @@ fun FolderVisual(folder: Folder, appsByKey: Map<String, AppInfo>, style: IconSty
                 }
             }
         }
+        FolderBadge(folder, appsByKey, style)
+        }
         ItemLabel(folder.name, style)
+    }
+}
+
+@Composable
+private fun FolderBadge(folder: Folder, appsByKey: Map<String, AppInfo>, style: IconStyle) {
+    val badges = LocalBadges.current
+    val total = folder.apps.sumOf { k -> appsByKey[k]?.let { badges[it.badgeKey] } ?: 0 }
+    Box(Modifier.size(style.iconSize)) {
+        BadgeBubble(total, style.iconSize, Modifier.align(Alignment.TopEnd).offset(x = 6.dp, y = (-4).dp))
     }
 }
 

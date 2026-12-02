@@ -29,6 +29,10 @@ class UserPrefs(context: Context) {
         get() = bool("weather", true)
         set(value) = put("weather", value)
 
+    var badgesEnabled: Boolean
+        get() = bool("badges", true)
+        set(value) = put("badges", value)
+
     var settingsIconAdded: Boolean
         get() = bool("settings_icon_added", false)
         set(value) = put("settings_icon_added", value)

@@ -43,6 +43,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
@@ -66,6 +67,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
 import cl.nono.launcher.LauncherIntents
+import cl.nono.launcher.badges.Badges
 import cl.nono.launcher.LauncherViewModel
 import cl.nono.launcher.data.AppInfo
 import cl.nono.launcher.data.DragSource
@@ -96,6 +98,7 @@ fun LauncherScreen(viewModel: LauncherViewModel, homePresses: Int) {
     val pagerState = rememberPagerState { viewModel.grid.pages }
     val keyboard = LocalSoftwareKeyboardController.current
     val update by UpdateController.state.collectAsState()
+    val badgeCounts by Badges.counts.collectAsState()
     var screenWidth by remember { mutableIntStateOf(0) }
 
     // ----- Arrastrar y soltar -----
@@ -219,6 +222,7 @@ fun LauncherScreen(viewModel: LauncherViewModel, homePresses: Int) {
         }
     }
 
+    CompositionLocalProvider(LocalBadges provides if (viewModel.badgesOn) badgeCounts else emptyMap()) {
     Box(Modifier.fillMaxSize().onSizeChanged { screenWidth = it.width }) {
         HomeScreen(
             pages = viewModel.pages,
@@ -410,6 +414,8 @@ fun LauncherScreen(viewModel: LauncherViewModel, homePresses: Int) {
                 )
             }
         }
+    }
+
     }
 
     renaming?.let { app ->

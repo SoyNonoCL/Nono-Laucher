@@ -63,6 +63,18 @@ object LauncherIntents {
     /** Ajustes del teléfono (los de Android). */
     fun phoneSettings(context: Context) = start(context, Intent(Settings.ACTION_SETTINGS))
 
+    /** Permiso para leer cuántas notificaciones hay (globitos). */
+    fun notificationAccess(context: Context) {
+        val detail = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
+            Intent(Settings.ACTION_NOTIFICATION_LISTENER_DETAIL_SETTINGS).putExtra(
+                Settings.EXTRA_NOTIFICATION_LISTENER_COMPONENT_NAME,
+                cl.nono.launcher.badges.Badges.component(context).flattenToString(),
+            )
+        } else null
+        val list = Intent("android.settings.ACTION_NOTIFICATION_LISTENER_SETTINGS")
+        start(context, detail ?: list, if (detail != null) list else null)
+    }
+
     fun nonoSettings(context: Context) = start(context, Intent(context, SettingsActivity::class.java))
 
     /** Pantalla del sistema para permitir que Nono instale sus actualizaciones. */

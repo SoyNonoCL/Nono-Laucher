@@ -24,4 +24,8 @@ data class AppInfo(
     val autoCategory: String = AppCategories.OTHER,
 ) {
     val isRenamed: Boolean get() = label != originalLabel
+
+    /** Para buscar su cantidad de notificaciones (ver Badges). */
+    val badgeKey: String
+        get() = if ('#' in key) packageName + "#" + key.substringAfterLast('#') else packageName
 }

@@ -58,6 +58,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import cl.nono.launcher.BuildConfig
 import cl.nono.launcher.LauncherIntents
+import cl.nono.launcher.badges.Badges
 import cl.nono.launcher.data.UserPrefs
 import cl.nono.launcher.ui.theme.NonoTheme
 import cl.nono.launcher.update.UpdateController
@@ -93,6 +94,8 @@ private fun SettingsScreen(resumeTick: Int, onBack: () -> Unit) {
     val prefs = remember { UserPrefs(context) }
     var autoUpdate by remember { mutableStateOf(prefs.autoUpdate) }
     var weatherOn by remember { mutableStateOf(prefs.weatherEnabled) }
+    var badgesOn by remember { mutableStateOf(prefs.badgesEnabled) }
+    val badgeAccess = remember(resumeTick) { Badges.hasPermission(context) }
     var confirmReset by remember { mutableStateOf(false) }
     var grid by remember { mutableStateOf(prefs.gridSpec) }
     var drawerCols by remember { mutableIntStateOf(prefs.drawerColumns) }
@@ -167,6 +170,23 @@ private fun SettingsScreen(resumeTick: Int, onBack: () -> Unit) {
                         Icon(Icons.Default.Warning, contentDescription = null, tint = MaterialTheme.colorScheme.error)
                     },
                     modifier = Modifier.clickable { LauncherIntents.allowInstallUpdates(context) },
+                )
+            }
+
+            SectionTitle("Notificaciones")
+            SwitchSetting("Globitos con número", badgesOn, "Muestra cuántas notificaciones tiene cada app") {
+                badgesOn = it
+                prefs.badgesEnabled = it
+                if (it && !badgeAccess) LauncherIntents.notificationAccess(context)
+            }
+            if (badgesOn && !badgeAccess) {
+                ListItem(
+                    headlineContent = { Text("Dar acceso a notificaciones") },
+                    supportingContent = { Text("Activa \"Nono Launcher\". Solo cuenta cuántas hay, no lee su contenido") },
+                    leadingContent = {
+                        Icon(Icons.Default.Warning, contentDescription = null, tint = MaterialTheme.colorScheme.error)
+                    },
+                    modifier = Modifier.clickable { LauncherIntents.notificationAccess(context) },
                 )
             }
 
