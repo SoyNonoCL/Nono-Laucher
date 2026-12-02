@@ -13,6 +13,9 @@ object LauncherConfig {
 
     const val CELLS_PER_PAGE = GRID_COLUMNS * GRID_ROWS
 
+    /** "App" especial: el ícono de Ajustes de Nono en el dock. */
+    const val SETTINGS_KEY = "nono://settings"
+
     /** La primera fila de la primera pantalla es para "De un vistazo" (como en Pixel). */
     fun isReserved(page: Int, index: Int): Boolean = page == 0 && index < GRID_COLUMNS
 }

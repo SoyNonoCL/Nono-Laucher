@@ -55,6 +55,8 @@ fun HomeScreen(
     homeMenu: (app: AppInfo, page: Int, index: Int) -> List<MenuAction>,
     dockMenu: (app: AppInfo, index: Int) -> List<MenuAction>,
     emptyMenu: List<MenuAction>,
+    settingsMenu: (index: Int) -> List<MenuAction>,
+    onOpenSettings: () -> Unit,
     onOpenDrawer: () -> Unit,
     onSearch: () -> Unit,
     onVoiceSearch: () -> Unit,
@@ -97,6 +99,8 @@ fun HomeScreen(
             onLaunch = onLaunch,
             menuFor = dockMenu,
             emptyMenu = emptyMenu,
+            settingsMenu = settingsMenu,
+            onOpenSettings = onOpenSettings,
         )
 
         SearchBar(onSearch = onSearch, onVoiceSearch = onVoiceSearch)
@@ -165,6 +169,8 @@ private fun Dock(
     onLaunch: (AppInfo) -> Unit,
     menuFor: (AppInfo, Int) -> List<MenuAction>,
     emptyMenu: List<MenuAction>,
+    settingsMenu: (Int) -> List<MenuAction>,
+    onOpenSettings: () -> Unit,
 ) {
     Row(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp),
@@ -173,7 +179,9 @@ private fun Dock(
         dock.forEachIndexed { index, key ->
             val app = key?.let { appsByKey[it] }
             Box(Modifier.weight(1f).height(72.dp), contentAlignment = Alignment.Center) {
-                if (app != null) {
+                if (key == LauncherConfig.SETTINGS_KEY) {
+                    SettingsShortcutIcon(onClick = onOpenSettings, menu = settingsMenu(index))
+                } else if (app != null) {
                     AppIcon(app = app, menu = menuFor(app, index), onClick = { onLaunch(app) }, showLabel = false)
                 } else {
                     EmptyCell(menu = emptyMenu, modifier = Modifier.fillMaxSize())

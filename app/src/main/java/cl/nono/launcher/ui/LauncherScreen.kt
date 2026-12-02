@@ -145,6 +145,12 @@ fun LauncherScreen(viewModel: LauncherViewModel, homePresses: Int) {
                 )
             },
             emptyMenu = emptyMenu,
+            settingsMenu = { index ->
+                listOf(
+                    MenuAction("Quitar del dock", Icons.Default.Close) { viewModel.removeFromDock(index) },
+                )
+            },
+            onOpenSettings = { LauncherIntents.nonoSettings(context) },
             onOpenDrawer = { drawerOpen = true },
             onSearch = { LauncherIntents.search(context) },
             onVoiceSearch = { LauncherIntents.voiceSearch(context) },

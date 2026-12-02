@@ -16,6 +16,10 @@ class UserPrefs(context: Context) {
         get() = settings.getBoolean("weather", true)
         set(value) = settings.edit().putBoolean("weather", value).apply()
 
+    var settingsIconAdded: Boolean
+        get() = settings.getBoolean("settings_icon_added", false)
+        set(value) = settings.edit().putBoolean("settings_icon_added", value).apply()
+
     var lastUpdateCheck: Long
         get() = settings.getLong("last_update_check", 0L)
         set(value) = settings.edit().putLong("last_update_check", value).apply()

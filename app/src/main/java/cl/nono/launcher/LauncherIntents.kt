@@ -60,6 +60,9 @@ object LauncherIntents {
         Intent.createChooser(Intent(Intent.ACTION_SET_WALLPAPER), "Fondo de pantalla"),
     )
 
+    /** Ajustes del teléfono (los de Android). */
+    fun phoneSettings(context: Context) = start(context, Intent(Settings.ACTION_SETTINGS))
+
     fun nonoSettings(context: Context) = start(context, Intent(context, SettingsActivity::class.java))
 
     /** Pantalla del sistema para permitir que Nono instale sus actualizaciones. */

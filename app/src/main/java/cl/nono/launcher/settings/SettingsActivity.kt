@@ -15,10 +15,13 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
@@ -116,6 +119,17 @@ private fun SettingsScreen(resumeTick: Int, onBack: () -> Unit) {
                 .padding(padding)
                 .verticalScroll(rememberScrollState()),
         ) {
+            // Acceso directo a los ajustes de Android
+            ListItem(
+                headlineContent = { Text("Ajustes del teléfono") },
+                supportingContent = { Text("Wi-Fi, pantalla, batería, apps y más") },
+                leadingContent = {
+                    Icon(Icons.Default.Settings, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                },
+                trailingContent = { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null) },
+                modifier = Modifier.clickable { LauncherIntents.phoneSettings(context) },
+            )
+
             SectionTitle("Actualizaciones")
             ListItem(
                 headlineContent = { Text("Buscar actualizaciones") },
@@ -160,6 +174,15 @@ private fun SettingsScreen(resumeTick: Int, onBack: () -> Unit) {
                 headlineContent = { Text("Fondo de pantalla") },
                 leadingContent = { Icon(Icons.Default.Star, contentDescription = null) },
                 modifier = Modifier.clickable { LauncherIntents.wallpaper(context) },
+            )
+            ListItem(
+                headlineContent = { Text("Ícono de ajustes en el dock") },
+                supportingContent = { Text("Vuelve a ponerlo si lo quitaste (necesita un espacio libre)") },
+                leadingContent = { Icon(Icons.Default.Home, contentDescription = null) },
+                modifier = Modifier.clickable {
+                    prefs.settingsIconAdded = false
+                    onBack()   // al volver al inicio aparece en el dock
+                },
             )
             ListItem(
                 headlineContent = { Text("Restablecer nombres de apps") },

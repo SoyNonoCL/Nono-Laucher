@@ -65,6 +65,7 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
     fun onResume() {
         weatherEnabled = prefs.weatherEnabled
         applyLabels()
+        addSettingsIconOnce()   // por si lo pediste de nuevo desde Ajustes de Nono
         refreshWeather(force = false)
         val app = getApplication<Application>()
         if (UpdateController.state.value is UpdateState.NeedsPermission &&
@@ -87,6 +88,7 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
                 store.saveDock(dock)
                 store.setInitialized()
             }
+            addSettingsIconOnce()
             removeUninstalled()
         }
     }
@@ -99,12 +101,27 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         appsByKey = apps.associateBy { it.key }
     }
 
+    /**
+     * Pone el ícono de ajustes en el último espacio libre del dock (solo una vez:
+     * si lo quitas, no vuelve solo; se recupera desde Ajustes de Nono).
+     */
+    private fun addSettingsIconOnce() {
+        if (prefs.settingsIconAdded || rawApps.isEmpty()) return
+        prefs.settingsIconAdded = true
+        if (LauncherConfig.SETTINGS_KEY in dock) return
+        val free = dock.indexOfLast { it == null }
+        if (free < 0) return
+        val newDock = dock.toMutableList().also { it[free] = LauncherConfig.SETTINGS_KEY }
+        dock = newDock
+        store.saveDock(newDock)
+    }
+
     /** Si desinstalaste una app, su ícono desaparece del escritorio y del dock. */
     private fun removeUninstalled() {
         if (appsByKey.isEmpty()) return
         val valid = appsByKey.keys
         val newPages = pages.map { page -> page.map { key -> key?.takeIf { it in valid } } }
-        val newDock = dock.map { key -> key?.takeIf { it in valid } }
+        val newDock = dock.map { key -> key?.takeIf { it in valid || it == LauncherConfig.SETTINGS_KEY } }
         if (newPages != pages) { pages = newPages; store.savePages(newPages) }
         if (newDock != dock) { dock = newDock; store.saveDock(newDock) }
     }

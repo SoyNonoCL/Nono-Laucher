@@ -2,6 +2,7 @@ package cl.nono.launcher.ui
 
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
@@ -11,7 +12,10 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
@@ -124,6 +128,55 @@ fun AppIcon(
             }
         }
 
+        ActionMenu(expanded = menuOpen, onDismiss = { menuOpen = false }, actions = menu)
+    }
+}
+
+/**
+ * Ícono de "Ajustes de Nono" para el dock: un toque = abrir ajustes,
+ * mantener presionado = menú (quitar del dock).
+ */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+fun SettingsShortcutIcon(
+    onClick: () -> Unit,
+    menu: List<MenuAction>,
+    modifier: Modifier = Modifier,
+) {
+    var menuOpen by remember { mutableStateOf(false) }
+    val haptic = LocalHapticFeedback.current
+    val colors = MaterialTheme.colorScheme
+
+    Box(modifier) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(16.dp))
+                .combinedClickable(
+                    onClick = onClick,
+                    onLongClick = {
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        menuOpen = true
+                    },
+                )
+                .padding(vertical = 6.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(54.dp)
+                    .clip(CircleShape)
+                    .background(colors.primaryContainer),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Settings,
+                    contentDescription = "Ajustes de Nono",
+                    tint = colors.onPrimaryContainer,
+                    modifier = Modifier.size(28.dp),
+                )
+            }
+        }
         ActionMenu(expanded = menuOpen, onDismiss = { menuOpen = false }, actions = menu)
     }
 }
