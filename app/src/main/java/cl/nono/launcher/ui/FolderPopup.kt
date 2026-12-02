@@ -1,5 +1,7 @@
 package cl.nono.launcher.ui
 
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import cl.nono.launcher.FolderBackground
 import cl.nono.launcher.FolderLook
 import androidx.compose.foundation.background
@@ -95,7 +97,7 @@ fun FolderPopup(
     ) {
         Column(
             Modifier
-                .padding(horizontal = 24.dp)
+                .padding(horizontal = 24.dp, vertical = 32.dp)
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(look.radius.dp))
                 .background(panel)
@@ -109,6 +111,12 @@ fun FolderPopup(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.Center,
             ) {
+                val titleStyle = MaterialTheme.typography.titleLarge
+                val measurer = androidx.compose.ui.text.rememberTextMeasurer()
+                val density = androidx.compose.ui.platform.LocalDensity.current
+                val nameWidth = with(density) {
+                    measurer.measure(name.ifEmpty { "Carpeta" }, titleStyle).size.width.toDp() + 8.dp
+                }
                 BasicTextField(
                     value = name,
                     onValueChange = {
@@ -128,8 +136,7 @@ fun FolderPopup(
                     ),
                     keyboardActions = KeyboardActions(onDone = { focus.clearFocus() }),
                     modifier = Modifier
-                        .width(IntrinsicSize.Min)
-                        .widthIn(min = 40.dp, max = 240.dp)
+                        .width(nameWidth.coerceIn(40.dp, 260.dp))
                         .focusRequester(nameFocus),
                 )
                 if (editableName) Spacer(Modifier.width(6.dp))
@@ -146,6 +153,7 @@ fun FolderPopup(
             if (look.showName) Spacer(Modifier.height(12.dp))
             val appStyle = style.copy(onWallpaper = look.background == FolderBackground.GLASS || look.background == FolderBackground.DARK)
 
+            Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
             apps.chunked(cols).forEach { row ->
                 Row(Modifier.fillMaxWidth()) {
                     row.forEach { app ->
@@ -163,6 +171,7 @@ fun FolderPopup(
                     }
                     repeat(cols - row.size) { Spacer(Modifier.weight(1f)) }
                 }
+            }
             }
         }
     }

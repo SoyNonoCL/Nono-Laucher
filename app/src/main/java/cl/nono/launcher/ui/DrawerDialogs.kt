@@ -1,5 +1,9 @@
 package cl.nono.launcher.ui
 
+import androidx.compose.foundation.layout.systemBarsPadding
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -135,8 +139,20 @@ fun AppMultiPickerDialog(
         properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false),
     ) {
         androidx.compose.material3.Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
-            Column(Modifier.fillMaxSize().padding(16.dp)) {
-                Text(title, style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(top = 24.dp, bottom = 8.dp))
+            val ready = name.isNotBlank() && selected.isNotEmpty()
+            Column(Modifier.fillMaxSize().systemBarsPadding().imePadding().padding(horizontal = 16.dp)) {
+                // Barra superior con el botón de guardar siempre a la vista (el teclado no lo tapa)
+                Row(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    androidx.compose.material3.IconButton(onClick = onDismiss) {
+                        Icon(androidx.compose.material.icons.Icons.Default.Close, contentDescription = "Cancelar")
+                    }
+                    Text(title, style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+                    androidx.compose.material3.Button(enabled = ready, onClick = { onConfirm(name.trim(), selected) }) {
+                        Icon(androidx.compose.material.icons.Icons.Default.Check, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(confirm)
+                    }
+                }
                 OutlinedTextField(
                     value = name,
                     onValueChange = { name = it },
@@ -153,7 +169,12 @@ fun AppMultiPickerDialog(
                     modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
                 )
                 Text(
-                    "${selected.size} seleccionadas",
+                    when {
+                        name.isBlank() && selected.isEmpty() -> "Escribe un nombre y marca las apps"
+                        name.isBlank() -> "${selected.size} seleccionadas · falta el nombre"
+                        selected.isEmpty() -> "Marca al menos una app"
+                        else -> "${selected.size} seleccionadas · toca \"$confirm\" para guardar"
+                    },
                     style = MaterialTheme.typography.labelLarge,
                     color = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.padding(vertical = 8.dp),
@@ -177,12 +198,10 @@ fun AppMultiPickerDialog(
                         }
                     }
                 }
-                Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = androidx.compose.foundation.layout.Arrangement.End) {
+                Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), horizontalArrangement = androidx.compose.foundation.layout.Arrangement.End) {
                     TextButton(onClick = onDismiss) { Text("Cancelar") }
-                    TextButton(
-                        enabled = name.isNotBlank() && selected.isNotEmpty(),
-                        onClick = { onConfirm(name.trim(), selected) },
-                    ) { Text(confirm) }
+                    Spacer(Modifier.width(8.dp))
+                    androidx.compose.material3.Button(enabled = ready, onClick = { onConfirm(name.trim(), selected) }) { Text(confirm) }
                 }
             }
         }
