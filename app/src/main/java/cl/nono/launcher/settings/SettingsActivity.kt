@@ -1,5 +1,24 @@
 package cl.nono.launcher.settings
 
+import cl.nono.launcher.ui.BadgeForPreview
+import androidx.compose.foundation.layout.width
+import cl.nono.launcher.BadgeColor
+import cl.nono.launcher.BadgeCorner
+import cl.nono.launcher.BadgeKind
+import cl.nono.launcher.BadgeLook
+import cl.nono.launcher.BadgeSize
+import cl.nono.launcher.DrawerLayout
+import cl.nono.launcher.DrawerOptions
+import cl.nono.launcher.FolderBackground
+import cl.nono.launcher.FolderIconStyle
+import cl.nono.launcher.FolderLook
+import cl.nono.launcher.FolderMode
+import cl.nono.launcher.Gesture
+import cl.nono.launcher.GestureAction
+import cl.nono.launcher.MenuStyle
+import cl.nono.launcher.SearchTap
+import cl.nono.launcher.gestures.NonoAccessibilityService
+import cl.nono.launcher.gestures.SystemActions
 import android.Manifest
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -137,6 +156,9 @@ private enum class Page(val title: String) {
     DRAWER("Cajón de apps"),
     HIDDEN("Apps ocultas"),
     BACKUP("Copia de seguridad y restaurar"),
+    MENU("Menú y globitos"),
+    GESTURES("Gestos"),
+    FOLDERS("Carpetas"),
 }
 
 /** Lo que encuentra el buscador de Ajustes. */
@@ -172,6 +194,22 @@ private val SETTINGS_INDEX = listOf(
     SettingEntry("Copia automática semanal", "Copia de seguridad", Page.BACKUP, "automatica"),
     SettingEntry("Restablecer todo", "Copia de seguridad", Page.BACKUP, "borrar reiniciar fabrica"),
     SettingEntry("Globitos de notificaciones", "Ajustes de Nono", Page.MAIN, "insignias badges numero"),
+    SettingEntry("Estilo de los globitos", "Menú y globitos", Page.MENU, "badges punto numero esquina color tamaño"),
+    SettingEntry("Atajos de la app en el menú", "Menú y globitos", Page.MENU, "shortcuts mantener presionado"),
+    SettingEntry("Estilo del menú", "Menú y globitos", Page.MENU, "lista iconos popup"),
+    SettingEntry("Deslizar hacia abajo", "Gestos", Page.GESTURES, "notificaciones gesto"),
+    SettingEntry("Doble toque para apagar la pantalla", "Gestos", Page.GESTURES, "bloquear gesto"),
+    SettingEntry("Gestos con dos dedos y pellizcar", "Gestos", Page.GESTURES, "pinch ajustes rapidos"),
+    SettingEntry("Botón Inicio otra vez", "Gestos", Page.GESTURES, "home buscar"),
+    SettingEntry("Accesibilidad de Nono", "Gestos", Page.GESTURES, "servicio recientes"),
+    SettingEntry("Qué abre la barra de búsqueda", "Escritorio › Barra de búsqueda", Page.HOME, "google nono buscador calculadora"),
+    SettingEntry("Barra A–Z", "Cajón de apps", Page.DRAWER, "letras alfabeto"),
+    SettingEntry("Cajón por páginas", "Cajón de apps", Page.DRAWER, "horizontal paginas"),
+    SettingEntry("Categorías como pestañas", "Cajón de apps", Page.DRAWER, "filtros tabs"),
+    SettingEntry("Abrir teclado al abrir el cajón", "Cajón de apps", Page.DRAWER, "buscar teclado"),
+    SettingEntry("Carpetas: un toque abre la primera app", "Carpetas", Page.FOLDERS, "portada cover"),
+    SettingEntry("Estilo del ícono de carpeta", "Carpetas", Page.FOLDERS, "pila cuadricula"),
+    SettingEntry("Fondo y columnas de la carpeta", "Carpetas", Page.FOLDERS, "ventana esquinas"),
     SettingEntry("Buscar actualizaciones", "Ajustes de Nono", Page.MAIN, "version actualizar"),
     SettingEntry("Ajustes del teléfono", "Ajustes de Nono", Page.MAIN, "android sistema"),
     SettingEntry("Fondo de pantalla", "Ajustes de Nono", Page.MAIN, "wallpaper"),
@@ -198,6 +236,9 @@ private fun SettingsRoot(resumeTick: Int, startPage: String?, onExit: () -> Unit
         Page.DRAWER -> DrawerPage(prefs, onBack = back, open = { page = it })
         Page.HIDDEN -> HiddenAppsPage(prefs, onBack = { if (first == Page.HIDDEN) onExit() else page = Page.DRAWER })
         Page.BACKUP -> BackupPage(prefs, onBack = back)
+        Page.MENU -> MenuBadgesPage(prefs, onBack = back)
+        Page.GESTURES -> GesturesPage(prefs, onBack = back)
+        Page.FOLDERS -> FoldersPage(prefs, onBack = back)
     }
 }
 
@@ -254,7 +295,10 @@ private fun MainPage(prefs: UserPrefs, resumeTick: Int, onBack: () -> Unit, open
         SectionTitle("Personalizar")
         NavItem("Escritorio", "Distribución, \"De un vistazo\" con reloj, tamaño de íconos", Icons.Default.Home) { open(Page.HOME) }
         NavItem("Íconos", "Forma, pack de íconos, íconos temáticos", Icons.Default.Face) { open(Page.ICONS) }
-        NavItem("Cajón de apps", "Columnas y tamaño de íconos", Icons.AutoMirrored.Filled.List) { open(Page.DRAWER) }
+        NavItem("Cajón de apps", "Columnas, barra A–Z, por páginas, pestañas", Icons.AutoMirrored.Filled.List) { open(Page.DRAWER) }
+        NavItem("Carpetas", "Un toque abre la primera app, estilo del ícono y de la ventana", Icons.Default.Star) { open(Page.FOLDERS) }
+        NavItem("Gestos", "Deslizar, doble toque, dos dedos, pellizcar, botón Inicio", Icons.Default.Refresh) { open(Page.GESTURES) }
+        NavItem("Menú y globitos", "Atajos de cada app, estilo del menú y de los globitos", Icons.Default.Info) { open(Page.MENU) }
         NavItem("Fondo de pantalla", null, Icons.Default.Star) { LauncherIntents.wallpaper(context) }
         NavItem("Copia de seguridad y restaurar", "Guarda, comparte o recupera toda tu configuración", Icons.Default.Refresh) { open(Page.BACKUP) }
 
@@ -392,6 +436,9 @@ private fun HomePage(prefs: UserPrefs, onBack: () -> Unit) {
 
         SectionTitle("Barra de búsqueda")
         ChoiceRow("Posición", SearchBarPosition.entries, look.searchBar, { it.label }) { saveLook(look.copy(searchBar = it)) }
+        var tap by remember { mutableStateOf(prefs.searchTap) }
+        ChoiceRow("Al tocarla abre", SearchTap.entries, tap, { it.label }) { tap = it; prefs.searchTap = it }
+        Hint("La de Nono busca apps, carpetas y accesos, calcula y convierte unidades. El micrófono siempre abre Google.")
 
         SectionTitle("Pantallas")
         ChoiceRow("Efecto al cambiar de pantalla", PageEffect.entries, look.effect, { it.label }) { saveLook(look.copy(effect = it)) }
@@ -538,6 +585,15 @@ private fun DrawerPage(prefs: UserPrefs, onBack: () -> Unit, open: (Page) -> Uni
     ) {
         SectionTitle("Distribución")
         SliderSetting("Columnas", cols, LauncherConfig.DRAWER_COLUMNS_RANGE) { cols = it; prefs.drawerColumns = it }
+        var opts by remember { mutableStateOf(prefs.drawerOptions) }
+        fun saveOpts(o: DrawerOptions) { opts = o; prefs.drawerOptions = o }
+        ChoiceRow("Diseño", DrawerLayout.entries, opts.layout, { it.label }) { saveOpts(opts.copy(layout = it)) }
+        if (opts.layout == DrawerLayout.VERTICAL) {
+            SwitchSetting("Barra A–Z", opts.azBar, "Letras al costado para saltar rápido") { saveOpts(opts.copy(azBar = it)) }
+        }
+        SwitchSetting("Categorías como pestañas", opts.filtersAsTabs, "En vez de chips") { saveOpts(opts.copy(filtersAsTabs = it)) }
+        SwitchSetting("Carpetas primero", opts.foldersFirst, "Si lo apagas, se mezclan por nombre con las apps") { saveOpts(opts.copy(foldersFirst = it)) }
+        SwitchSetting("Abrir el teclado", opts.showKeyboard, "Al abrir el cajón, listo para buscar") { saveOpts(opts.copy(showKeyboard = it)) }
         SectionTitle("Organización")
         SwitchSetting("Carpetas automáticas por marca", autoFolders, "Google, Microsoft, Motorola y Meta") {
             autoFolders = it; prefs.autoFolders = it
@@ -914,5 +970,170 @@ private fun HiddenAppsPage(prefs: UserPrefs, onBack: () -> Unit) {
                 )
             }
         }
+    }
+}
+
+// =====================================================================
+//  Menú y globitos (paquete F)
+// =====================================================================
+
+@Composable
+private fun MenuBadgesPage(prefs: UserPrefs, onBack: () -> Unit) {
+    var style by remember { mutableStateOf(prefs.menuStyle) }
+    var shortcuts by remember { mutableStateOf(prefs.showAppShortcuts) }
+    var badge by remember { mutableStateOf(prefs.badgeLook) }
+    fun saveBadge(b: BadgeLook) { badge = b; prefs.badgeLook = b }
+    PageScaffold(Page.MENU.title, onBack, preview = { BadgePreview(badge, prefs) }) {
+        SectionTitle("Menú al mantener presionado")
+        SwitchSetting("Atajos de la app", shortcuts, "Por ejemplo \"Nuevo chat\". Con el + lo pones en el escritorio") {
+            shortcuts = it; prefs.showAppShortcuts = it
+        }
+        ChoiceRow("Estilo de las opciones", MenuStyle.entries, style, { it.label }) { style = it; prefs.menuStyle = it }
+        SectionTitle("Globitos de notificaciones")
+        ChoiceRow("Tipo", BadgeKind.entries, badge.kind, { it.label }) { saveBadge(badge.copy(kind = it)) }
+        ChoiceRow("Esquina", BadgeCorner.entries, badge.corner, { it.label }) { saveBadge(badge.copy(corner = it)) }
+        ChoiceRow("Tamaño", BadgeSize.entries, badge.size, { it.label }) { saveBadge(badge.copy(size = it)) }
+        ChoiceRow("Color", BadgeColor.entries, badge.color, { it.label }) { saveBadge(badge.copy(color = it)) }
+        SwitchSetting("Borde blanco", badge.outline, "Se ve mejor sobre íconos del mismo color") { saveBadge(badge.copy(outline = it)) }
+        Hint("Los globitos se activan en Ajustes de Nono › Notificaciones.")
+    }
+}
+
+@Composable
+private fun BadgePreview(look: BadgeLook, prefs: UserPrefs) {
+    val icons = rememberPreviewIcons(remember { prefs.iconShape }).map { it.second }
+    Row(
+        Modifier.padding(vertical = 16.dp),
+        horizontalArrangement = Arrangement.spacedBy(28.dp),
+    ) {
+        icons.take(3).forEachIndexed { i, icon ->
+            androidx.compose.runtime.CompositionLocalProvider(cl.nono.launcher.ui.LocalBadgeLook provides look) {
+                Box {
+                    Image(icon, null, Modifier.size(52.dp))
+                    BadgeForPreview(listOf(3, 12, 1)[i], 52.dp)
+                }
+            }
+        }
+    }
+}
+
+// =====================================================================
+//  Gestos (paquete G)
+// =====================================================================
+
+@Composable
+private fun GesturesPage(prefs: UserPrefs, onBack: () -> Unit) {
+    val context = LocalContext.current
+    var values by remember { mutableStateOf(Gesture.entries.associateWith { prefs.gesture(it) }) }
+    var choosingFor by remember { mutableStateOf<Gesture?>(null) }
+    var appFor by remember { mutableStateOf<Gesture?>(null) }
+    val apps by produceState<List<cl.nono.launcher.data.AppInfo>?>(null) {
+        value = cl.nono.launcher.data.AppRepository(context, prefs).loadApps().let { list ->
+            val labels = prefs.customLabels()
+            list.map { it.copy(label = labels[it.key] ?: it.originalLabel) }.sortedBy { it.label.lowercase() }
+        }
+    }
+    fun set(g: Gesture, v: String) {
+        prefs.setGesture(g, v)
+        values = values + (g to v)
+        val (a, _) = GestureAction.parse(v)
+        if (a.needsAccessibility && !NonoAccessibilityService.isEnabled(context)) SystemActions.askForAccessibility(context)
+    }
+    fun describe(v: String): String {
+        val (a, key) = GestureAction.parse(v)
+        return if (a == GestureAction.APP) "Abrir " + (apps?.firstOrNull { it.key == key }?.label ?: "una app") else a.label
+    }
+
+    PageScaffold(Page.GESTURES.title, onBack, preview = null) {
+        Hint("Los gestos funcionan en el escritorio, en un espacio sin íconos.")
+        Gesture.entries.forEach { g ->
+            ListItem(
+                headlineContent = { Text(g.label) },
+                supportingContent = { Text(describe(values[g] ?: g.novaDefault)) },
+                colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                modifier = Modifier.clickable { choosingFor = g },
+            )
+        }
+        SectionTitle("Accesibilidad")
+        val on = remember { NonoAccessibilityService.isEnabled(context) }
+        NavItem(
+            if (on) "Servicio de gestos activo" else "Servicio de gestos apagado",
+            "Solo se usa para \"Apagar la pantalla\" y \"Apps recientes\". Nono no lee tu pantalla.",
+            Icons.Default.Settings,
+        ) { SystemActions.askForAccessibility(context) }
+        NavItem("Volver a los gestos de Nova", "Deja todos los gestos como vienen", Icons.Default.Refresh) {
+            Gesture.entries.forEach { prefs.setGesture(it, it.novaDefault) }
+            values = Gesture.entries.associateWith { it.novaDefault }
+        }
+    }
+
+    choosingFor?.let { g ->
+        AlertDialog(
+            onDismissRequest = { choosingFor = null },
+            title = { Text(g.label) },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    GestureAction.entries.forEach { a ->
+                        val current = GestureAction.parse(values[g]).first == a
+                        Row(
+                            Modifier.fillMaxWidth().clickable {
+                                choosingFor = null
+                                if (a == GestureAction.APP) appFor = g else set(g, a.name)
+                            }.padding(vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            androidx.compose.material3.RadioButton(selected = current, onClick = null)
+                            Spacer(Modifier.width(12.dp))
+                            Text(a.label + if (a.needsAccessibility) " ♿" else "")
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { choosingFor = null }) { Text("Cerrar") } },
+        )
+    }
+
+    appFor?.let { g ->
+        AlertDialog(
+            onDismissRequest = { appFor = null },
+            title = { Text("Elige una app") },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    (apps ?: emptyList()).forEach { app ->
+                        Row(
+                            Modifier.fillMaxWidth().clickable { appFor = null; set(g, "APP:" + app.key) }.padding(vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Image(app.icon, null, Modifier.size(32.dp))
+                            Spacer(Modifier.width(12.dp))
+                            Text(app.label)
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { appFor = null }) { Text("Cancelar") } },
+        )
+    }
+}
+
+// =====================================================================
+//  Carpetas (paquete I)
+// =====================================================================
+
+@Composable
+private fun FoldersPage(prefs: UserPrefs, onBack: () -> Unit) {
+    var look by remember { mutableStateOf(prefs.folderLook) }
+    fun save(l: FolderLook) { look = l; prefs.folderLook = l }
+    PageScaffold(Page.FOLDERS.title, onBack, preview = null) {
+        SectionTitle("Al tocar una carpeta")
+        ChoiceRow("Comportamiento", FolderMode.entries, look.mode, { it.label }) { save(look.copy(mode = it)) }
+        if (look.mode == FolderMode.COVER) Hint("Toca para abrir la primera app. Desliza hacia arriba sobre la carpeta para ver las demás.")
+        SectionTitle("Ícono de la carpeta")
+        ChoiceRow("Estilo", FolderIconStyle.entries, look.iconStyle, { it.label }) { save(look.copy(iconStyle = it)) }
+        SectionTitle("Ventana de la carpeta")
+        ChoiceRow("Fondo", FolderBackground.entries, look.background, { it.label }) { save(look.copy(background = it)) }
+        SliderSetting("Esquinas", look.radius, 0..40, step = 4, suffix = " dp") { save(look.copy(radius = it)) }
+        SliderSetting("Columnas", look.columns, 3..6) { save(look.copy(columns = it)) }
+        SwitchSetting("Mostrar el nombre", look.showName) { save(look.copy(showName = it)) }
     }
 }

@@ -32,7 +32,7 @@ import kotlinx.coroutines.CancellationException
 
 private class RectRef { var rect = Rect.Zero }
 
-private enum class Gesture { Tap, Cancel }
+private enum class Gesture { Tap, Cancel, SwipeUp }
 
 /**
  * Envuelve un ícono con el comportamiento de Pixel:
@@ -49,8 +49,11 @@ fun DraggableItem(
     onTap: () -> Unit,
     modifier: Modifier = Modifier,
     onDragStarted: () -> Unit = {},
+    /** Si no es null, deslizar hacia arriba sobre el ícono hace esto (carpetas en modo "un toque abre la primera app"). */
+    onSwipeUp: (() -> Unit)? = null,
     content: @Composable () -> Unit,
 ) {
+    val swipeUp by rememberUpdatedState(onSwipeUp)
     var menuOpen by remember { mutableStateOf(false) }
     val bounds = remember { RectRef() }
     val haptic = LocalHapticFeedback.current
@@ -85,6 +88,11 @@ fun DraggableItem(
                                     }
                                 }
                                 change.isConsumed -> Gesture.Cancel
+                                swipeUp != null && (down.position.y - change.position.y) > viewConfiguration.touchSlop * 2 &&
+                                    kotlin.math.abs(change.position.x - down.position.x) < viewConfiguration.touchSlop * 2 -> {
+                                    change.consume()
+                                    Gesture.SwipeUp
+                                }
                                 (change.position - down.position).getDistance() > viewConfiguration.touchSlop ->
                                     Gesture.Cancel
                                 else -> null
@@ -95,6 +103,7 @@ fun DraggableItem(
 
                     when (early) {
                         Gesture.Tap -> { tap(); return@awaitEachGesture }
+                        Gesture.SwipeUp -> { swipeUp?.invoke(); return@awaitEachGesture }
                         Gesture.Cancel -> return@awaitEachGesture
                         null -> Unit // pasó el tiempo: es "mantener presionado"
                     }
@@ -128,6 +137,6 @@ fun DraggableItem(
             },
     ) {
         content()
-        ActionMenu(expanded = menuOpen, onDismiss = { menuOpen = false }, actions = menu)
+        ActionMenu(expanded = menuOpen, onDismiss = { menuOpen = false }, actions = menu, itemKey = key)
     }
 }

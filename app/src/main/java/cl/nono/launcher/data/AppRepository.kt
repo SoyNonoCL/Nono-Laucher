@@ -192,6 +192,43 @@ class AppRepository(private val context: Context, private val prefs: UserPrefs) 
         }
     }
 
+    /** Atajos que ofrece una app (los que aparecen al mantenerla presionada). */
+    suspend fun appShortcuts(app: AppInfo): List<AppShortcut> = withContext(Dispatchers.IO) {
+        if (app.isShortcut || !canUseShortcuts()) return@withContext emptyList()
+        val dpi = context.resources.displayMetrics.densityDpi
+        val px = (40 * context.resources.displayMetrics.density).toInt()
+        val query = LauncherApps.ShortcutQuery()
+            .setPackage(app.packageName)
+            .setActivity(app.component)
+            .setQueryFlags(LauncherApps.ShortcutQuery.FLAG_MATCH_DYNAMIC or LauncherApps.ShortcutQuery.FLAG_MATCH_MANIFEST)
+        runCatching { launcherApps.getShortcuts(query, app.user) }.getOrNull().orEmpty()
+            .filter { it.isEnabled }
+            .sortedWith(compareBy({ !it.isDeclaredInManifest }, { it.rank }))
+            .take(5)
+            .map { sc ->
+                AppShortcut(
+                    id = sc.id,
+                    label = (sc.shortLabel ?: sc.longLabel ?: "").toString(),
+                    icon = runCatching { launcherApps.getShortcutIconDrawable(sc, dpi)?.toBitmap(px, px)?.asImageBitmap() }.getOrNull(),
+                    app = app,
+                    info = sc,
+                )
+            }
+    }
+
+    fun launchAppShortcut(s: AppShortcut) {
+        runCatching { launcherApps.startShortcut(s.info, null, null) }
+    }
+
+    /** Fija el atajo (para ponerlo en el escritorio) y devuelve su key. */
+    fun pinAppShortcut(s: AppShortcut): String? = runCatching {
+        val pinnedQuery = LauncherApps.ShortcutQuery().setPackage(s.app.packageName)
+            .setQueryFlags(LauncherApps.ShortcutQuery.FLAG_MATCH_PINNED)
+        val already = launcherApps.getShortcuts(pinnedQuery, s.app.user).orEmpty().map { it.id }
+        launcherApps.pinShortcuts(s.app.packageName, (already + s.id).distinct(), s.app.user)
+        Keys.shortcutKey(s.app.packageName, s.id, userManager.getSerialNumberForUser(s.app.user))
+    }.getOrNull()
+
     /** Deja fijados solo estos accesos directos (los que quitaste del escritorio se sueltan). */
     fun keepPinned(shortcuts: List<AppInfo>, keep: Set<String>) {
         if (!canUseShortcuts()) return
@@ -292,3 +329,12 @@ class AppRepository(private val context: Context, private val prefs: UserPrefs) 
 
 /** Valor guardado cuando quieres el ícono original aunque haya pack o temáticos. */
 const val ORIGINAL_ICON = "original"
+
+/** Un atajo de una app (por ejemplo "Nuevo chat" en WhatsApp). */
+data class AppShortcut(
+    val id: String,
+    val label: String,
+    val icon: ImageBitmap?,
+    val app: AppInfo,
+    val info: android.content.pm.ShortcutInfo,
+)

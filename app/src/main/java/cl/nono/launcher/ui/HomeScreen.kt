@@ -46,6 +46,10 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import cl.nono.launcher.DockBackground
+import cl.nono.launcher.Gesture
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.ui.input.pointer.PointerEventPass
 import cl.nono.launcher.GridSpec
 import cl.nono.launcher.HomeLook
 import cl.nono.launcher.PageEffect
@@ -96,25 +100,32 @@ fun HomeScreen(
     onGridMeasured: (origin: Offset, cellWpx: Float, cellHpx: Float) -> Unit = { _, _, _ -> },
     onEmptyTap: () -> Unit = {},
     look: HomeLook = HomeLook(),
+    onGesture: (Gesture) -> Unit = { if (it == Gesture.SWIPE_UP) onOpenDrawer() },
+    onFolderSwipeUp: ((String) -> Unit)? = null,
 ) {
-    val openDrawer by rememberUpdatedState(onOpenDrawer)
+    val gesture by rememberUpdatedState(onGesture)
     val measured by rememberUpdatedState(onGridMeasured)
 
     // Todo lo que necesita una casilla para dibujarse
     val cell = @Composable { key: String?, slot: Slot, cellStyle: IconStyle, modifier: Modifier ->
-        SlotCell(key, slot, appsByKey, folders, drag, onTapItem, itemMenu, emptyMenu, cellStyle, modifier, onEmptyTap)
+        SlotCell(key, slot, appsByKey, folders, drag, onTapItem, itemMenu, emptyMenu, cellStyle, modifier, onEmptyTap,
+            onDoubleTap = { gesture(Gesture.DOUBLE_TAP) }, onFolderSwipeUp = onFolderSwipeUp)
     }
 
     Column(
         modifier = Modifier
             .fillMaxSize()
             .systemBarsPadding()
+            .multiTouchGestures { gesture(it) }
             .pointerInput(Unit) {
-                // Gesto: deslizar hacia arriba = abrir cajón
+                // Deslizar hacia arriba / abajo (la acción se elige en Ajustes → Gestos)
                 var total = 0f
                 detectVerticalDragGestures(
                     onDragStart = { total = 0f },
-                    onDragEnd = { if (total < -80.dp.toPx()) openDrawer() },
+                    onDragEnd = {
+                        if (total < -80.dp.toPx()) gesture(Gesture.SWIPE_UP)
+                        else if (total > 80.dp.toPx()) gesture(Gesture.SWIPE_DOWN)
+                    },
                 ) { _, dragAmount -> total += dragAmount }
             },
     ) {
@@ -202,6 +213,44 @@ fun HomeScreen(
     }
 }
 
+/**
+ * Gestos con dos dedos: pellizcar, separar, y deslizar arriba/abajo.
+ * Se mira antes que los íconos (pase "Initial") para que no los confundan con un toque.
+ */
+private fun Modifier.multiTouchGestures(onGesture: (Gesture) -> Unit): Modifier = pointerInput(Unit) {
+    awaitEachGesture {
+        awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+        var start: List<Offset>? = null
+        var fired = false
+        val threshold = 70.dp.toPx()
+        do {
+            val event = awaitPointerEvent(PointerEventPass.Initial)
+            val pressed = event.changes.filter { it.pressed }
+            if (pressed.size >= 2) {
+                val p = pressed.take(2).map { it.position }
+                val s = start ?: p.also { start = it }
+                if (!fired) {
+                    val d0 = (s[0] - s[1]).getDistance().coerceAtLeast(1f)
+                    val d1 = (p[0] - p[1]).getDistance()
+                    val dy = (p[0].y + p[1].y) / 2f - (s[0].y + s[1].y) / 2f
+                    val g = when {
+                        d1 < d0 * 0.65f -> Gesture.PINCH_IN
+                        d1 > d0 * 1.5f -> Gesture.PINCH_OUT
+                        dy < -threshold && kotlin.math.abs(d1 - d0) < d0 * 0.25f -> Gesture.TWO_UP
+                        dy > threshold && kotlin.math.abs(d1 - d0) < d0 * 0.25f -> Gesture.TWO_DOWN
+                        else -> null
+                    }
+                    if (g != null) { fired = true; onGesture(g) }
+                }
+                // Con dos dedos, ni las pantallas ni los íconos reaccionan
+                event.changes.forEach { it.consume() }
+            } else if (!fired) {
+                start = null
+            }
+        } while (event.changes.any { it.pressed })
+    }
+}
+
 /** Fondo del dock elegido en Ajustes. */
 @Composable
 private fun Modifier.dockBackground(look: HomeLook): Modifier {
@@ -256,6 +305,8 @@ private fun SlotCell(
     style: IconStyle,
     modifier: Modifier,
     onEmptyTap: () -> Unit,
+    onDoubleTap: () -> Unit,
+    onFolderSwipeUp: ((String) -> Unit)?,
 ) {
     val exists = key != null && when {
         Keys.isSettings(key) -> true
@@ -273,12 +324,13 @@ private fun SlotCell(
                 controller = drag,
                 menu = itemMenu(key, slot),
                 onTap = { onTapItem(key) },
+                onSwipeUp = if (onFolderSwipeUp != null && Keys.isFolder(key)) ({ onFolderSwipeUp(key) }) else null,
                 modifier = Modifier.fillMaxWidth().alpha(if (hidden) 0f else 1f),
             ) {
                 ItemVisual(key, appsByKey, folders, style)
             }
         } else {
-            EmptyCell(menu = emptyMenu, modifier = Modifier.fillMaxSize(), onTap = onEmptyTap)
+            EmptyCell(menu = emptyMenu, modifier = Modifier.fillMaxSize(), onTap = onEmptyTap, onDoubleTap = onDoubleTap)
         }
     }
 }

@@ -2,6 +2,7 @@ package cl.nono.launcher.data
 
 import android.content.Context
 import cl.nono.launcher.Appearance
+import cl.nono.launcher.*
 import cl.nono.launcher.DockBackground
 import cl.nono.launcher.GlanceStyle
 import cl.nono.launcher.HomeLook
@@ -160,6 +161,75 @@ class UserPrefs(context: Context) {
     var hiddenApps: Set<String>
         get() = settings.getStringSet("hidden_apps", emptySet()).orEmpty()
         set(value) = settings.edit().putStringSet("hidden_apps", value).apply()
+
+    // ---------- F: menú y globitos ----------
+
+    private inline fun <reified E : Enum<E>> enumPref(name: String, def: E): E =
+        runCatching { enumValueOf<E>(settings.getString(name, null)!!) }.getOrDefault(def)
+
+    var menuStyle: MenuStyle
+        get() = enumPref("menu_style", MenuStyle.LIST)
+        set(v) = settings.edit().putString("menu_style", v.name).apply()
+
+    var showAppShortcuts: Boolean
+        get() = bool("menu_shortcuts", true)
+        set(value) = put("menu_shortcuts", value)
+
+    var badgeLook: BadgeLook
+        get() = BadgeLook(
+            kind = enumPref("badge_kind", BadgeKind.NUMBER),
+            corner = enumPref("badge_corner", BadgeCorner.TOP_END),
+            size = enumPref("badge_size", BadgeSize.MEDIUM),
+            color = enumPref("badge_color", BadgeColor.RED),
+            outline = bool("badge_outline", false),
+        )
+        set(b) {
+            settings.edit().putString("badge_kind", b.kind.name).putString("badge_corner", b.corner.name)
+                .putString("badge_size", b.size.name).putString("badge_color", b.color.name)
+                .putBoolean("badge_outline", b.outline).apply()
+        }
+
+    // ---------- G: gestos ----------
+
+    fun gesture(g: Gesture): String = settings.getString("gesture_${g.name}", null) ?: g.novaDefault
+    fun setGesture(g: Gesture, value: String) = settings.edit().putString("gesture_${g.name}", value).apply()
+
+    // ---------- H: búsqueda ----------
+
+    var searchTap: SearchTap
+        get() = enumPref("search_tap", SearchTap.NONO)
+        set(v) = settings.edit().putString("search_tap", v.name).apply()
+
+    // ---------- I: cajón y carpetas ----------
+
+    var drawerOptions: DrawerOptions
+        get() = DrawerOptions(
+            layout = enumPref("drawer_layout", DrawerLayout.VERTICAL),
+            filtersAsTabs = bool("drawer_tabs", false),
+            foldersFirst = bool("drawer_folders_first", true),
+            azBar = bool("drawer_az", true),
+            showKeyboard = bool("drawer_keyboard", false),
+        )
+        set(o) {
+            settings.edit().putString("drawer_layout", o.layout.name).putBoolean("drawer_tabs", o.filtersAsTabs)
+                .putBoolean("drawer_folders_first", o.foldersFirst).putBoolean("drawer_az", o.azBar)
+                .putBoolean("drawer_keyboard", o.showKeyboard).apply()
+        }
+
+    var folderLook: FolderLook
+        get() = FolderLook(
+            mode = enumPref("folder_mode", FolderMode.WINDOW),
+            iconStyle = enumPref("folder_icon", FolderIconStyle.GRID),
+            background = enumPref("folder_bg", FolderBackground.THEME),
+            radius = int("folder_radius", 32),
+            columns = int("folder_cols", 4),
+            showName = bool("folder_name", true),
+        )
+        set(f) {
+            settings.edit().putString("folder_mode", f.mode.name).putString("folder_icon", f.iconStyle.name)
+                .putString("folder_bg", f.background.name).putInt("folder_radius", f.radius)
+                .putInt("folder_cols", f.columns).putBoolean("folder_name", f.showName).apply()
+        }
 
     // ---------- Copias de seguridad ----------
 

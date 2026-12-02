@@ -3,6 +3,11 @@ package cl.nono.launcher.ui
 import android.Manifest
 import android.app.Activity
 import androidx.activity.compose.BackHandler
+import cl.nono.launcher.FolderMode
+import cl.nono.launcher.Gesture
+import cl.nono.launcher.GestureAction
+import cl.nono.launcher.SearchTap
+import cl.nono.launcher.gestures.SystemActions
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -99,8 +104,9 @@ import kotlin.math.roundToInt
 
 /** Junta escritorio, cajón, carpetas, arrastre y diálogos. Define los menús. */
 @Composable
-fun LauncherScreen(viewModel: LauncherViewModel, homePresses: Int) {
+fun LauncherScreen(viewModel: LauncherViewModel, homePresses: Int, homeWasVisible: () -> Boolean = { false }) {
     val context = LocalContext.current
+    var searchOpen by rememberSaveable { mutableStateOf(false) }
     val density = LocalDensity.current
     var drawerOpen by rememberSaveable { mutableStateOf(false) }
     var openFolderId by rememberSaveable { mutableStateOf<String?>(null) }
@@ -284,7 +290,7 @@ fun LauncherScreen(viewModel: LauncherViewModel, homePresses: Int) {
     // Íconos de la barra de estado: blancos sobre el fondo; oscuros en el cajón si el tema es claro
     val view = LocalView.current
     val darkTheme = isSystemInDarkTheme()
-    val drawerVisible = (drawerOpen && !overlaysHidden) || (pickerOpen && !pickerHidden)
+    val drawerVisible = (drawerOpen && !overlaysHidden) || (pickerOpen && !pickerHidden) || searchOpen
     SideEffect {
         val window = (view.context as? Activity)?.window ?: return@SideEffect
         WindowCompat.getInsetsController(window, view).apply {
@@ -295,6 +301,7 @@ fun LauncherScreen(viewModel: LauncherViewModel, homePresses: Int) {
 
     fun closeAll() {
         keyboard?.hide()
+        searchOpen = false
         drawerOpen = false
         openFolderId = null
         openDrawerFolderId = null
@@ -305,9 +312,37 @@ fun LauncherScreen(viewModel: LauncherViewModel, homePresses: Int) {
         closeAll()
     }
 
+    // ----- Gestos (Ajustes → Gestos) -----
+    fun perform(g: Gesture) {
+        val (action, arg) = viewModel.gestureAction(g)
+        when (action) {
+            GestureAction.NONE -> Unit
+            GestureAction.DRAWER -> drawerOpen = true
+            GestureAction.NOTIFICATIONS -> SystemActions.notifications(context)
+            GestureAction.QUICK_SETTINGS -> SystemActions.quickSettings(context)
+            GestureAction.SEARCH -> searchOpen = true
+            GestureAction.GOOGLE -> LauncherIntents.search(context)
+            GestureAction.VOICE -> LauncherIntents.voiceSearch(context)
+            GestureAction.LOCK_SCREEN -> SystemActions.lockScreen(context)
+            GestureAction.RECENTS -> SystemActions.recents(context)
+            GestureAction.FLASHLIGHT -> SystemActions.flashlight(context)
+            GestureAction.WIDGETS -> pickerOpen = true
+            GestureAction.NONO_SETTINGS -> LauncherIntents.nonoSettings(context)
+            GestureAction.PHONE_SETTINGS -> LauncherIntents.phoneSettings(context)
+            GestureAction.APP -> arg?.let { viewModel.appsByKey[it] }?.let(::launch)
+                ?: toast("La app del gesto ya no está instalada")
+        }
+    }
+
+    val folderLook = viewModel.folderLook
+
     fun tapItem(key: String) {
         when {
             Keys.isSettings(key) -> LauncherIntents.nonoSettings(context)
+            // Modo "portada": un toque abre la primera app; deslizar hacia arriba abre la carpeta
+            Keys.isFolder(key) && folderLook.mode == FolderMode.COVER ->
+                viewModel.folders[Keys.folderId(key)]?.apps?.firstNotNullOfOrNull { viewModel.appsByKey[it] }?.let(::launch)
+                    ?: run { openFolderId = Keys.folderId(key) }
             Keys.isFolder(key) -> openFolderId = Keys.folderId(key)
             else -> viewModel.appsByKey[key]?.let(::launch)
         }
@@ -333,7 +368,8 @@ fun LauncherScreen(viewModel: LauncherViewModel, homePresses: Int) {
         if (homePresses > 0) {
             editingWidget = null
             pickerOpen = false
-            if (drawerOpen || openFolderId != null || openDrawerFolderId != null) closeAll()
+            if (searchOpen || drawerOpen || openFolderId != null || openDrawerFolderId != null) closeAll()
+            else if (pagerState.currentPage == 0 && homeWasVisible()) perform(Gesture.HOME_AGAIN)
             else pagerState.animateScrollToPage(0)
         }
     }
@@ -343,6 +379,7 @@ fun LauncherScreen(viewModel: LauncherViewModel, homePresses: Int) {
         when {
             editingWidget != null -> editingWidget = null
             pickerOpen -> pickerOpen = false
+            searchOpen -> searchOpen = false
             openFolderId != null -> openFolderId = null
             openDrawerFolderId != null -> openDrawerFolderId = null
             else -> closeAll()
@@ -381,6 +418,16 @@ fun LauncherScreen(viewModel: LauncherViewModel, homePresses: Int) {
     CompositionLocalProvider(
         LocalBadges provides if (viewModel.badgesOn) badgeCounts else emptyMap(),
         LocalIconShape provides viewModel.iconShape,
+        LocalBadgeLook provides viewModel.badgeLook,
+        LocalFolderIconStyle provides viewModel.folderLook.iconStyle,
+        LocalMenuExtras provides MenuExtras(
+            style = viewModel.menuStyle,
+            showShortcuts = viewModel.showAppShortcuts,
+            appFor = { k -> viewModel.appsByKey[k]?.takeIf { !it.isShortcut } },
+            load = { viewModel.appShortcuts(it) },
+            onLaunch = { closeAll(); viewModel.launchAppShortcut(it) },
+            onPin = { viewModel.pinAppShortcutToHome(it) },
+        ),
     ) {
     Box(Modifier.fillMaxSize().onSizeChanged { screenWidth = it.width }) {
         HomeScreen(
@@ -410,7 +457,9 @@ fun LauncherScreen(viewModel: LauncherViewModel, homePresses: Int) {
             itemMenu = ::itemMenu,
             emptyMenu = emptyMenu,
             onOpenDrawer = { drawerOpen = true },
-            onSearch = { LauncherIntents.search(context) },
+            onGesture = ::perform,
+            onFolderSwipeUp = if (folderLook.mode == FolderMode.COVER) ({ k: String -> openFolderId = Keys.folderId(k) }) else null,
+            onSearch = { if (viewModel.searchTap == SearchTap.GOOGLE) LauncherIntents.search(context) else searchOpen = true },
             onVoiceSearch = { LauncherIntents.voiceSearch(context) },
             widgets = viewModel.widgets,
             widgetContent = { item, modifier, w, h ->
@@ -500,6 +549,7 @@ fun LauncherScreen(viewModel: LauncherViewModel, homePresses: Int) {
                         MenuAction("Eliminar categoría", Icons.Default.Delete) { viewModel.deleteCategory(c) },
                     )
                 },
+                options = viewModel.drawerOptions,
                 drawerMenu = listOf(
                     MenuAction("Nueva carpeta", Icons.Default.Add) { creatingFolder = true },
                     MenuAction("Nueva categoría", Icons.Default.Star) { creatingCategory = true },
@@ -549,6 +599,27 @@ fun LauncherScreen(viewModel: LauncherViewModel, homePresses: Int) {
             )
         }
 
+        // ----- Búsqueda de Nono -----
+        AnimatedVisibility(
+            visible = searchOpen,
+            enter = slideInVertically(initialOffsetY = { -it / 6 }) + fadeIn(),
+            exit = fadeOut(),
+        ) {
+            SearchScreen(
+                apps = viewModel.apps,
+                shortcuts = viewModel.pinnedShortcuts(),
+                folders = viewModel.folders.values.toList() + allDrawerFolders.values.toList(),
+                appsByKey = viewModel.appsByKey,
+                onLaunch = ::launch,
+                onOpenFolder = { f ->
+                    keyboard?.hide()
+                    searchOpen = false
+                    if (viewModel.folders.containsKey(f.id)) openFolderId = f.id else openDrawerFolderId = f.id
+                },
+                onClose = { keyboard?.hide(); searchOpen = false },
+            )
+        }
+
         // ----- Carpeta abierta -----
         val folder = openFolderId?.let { viewModel.folders[it] }
         AnimatedVisibility(visible = folder != null, enter = fadeIn() + scaleIn(initialScale = 0.9f), exit = fadeOut() + scaleOut(targetScale = 0.9f)) {
@@ -572,6 +643,7 @@ fun LauncherScreen(viewModel: LauncherViewModel, homePresses: Int) {
                         )
                     },
                     onRename = { viewModel.renameFolder(folder.id, it) },
+                    look = folderLook,
                     onDismiss = { keyboard?.hide(); openFolderId = null },
                     onDragStarted = {
                         keyboard?.hide()
@@ -608,6 +680,7 @@ fun LauncherScreen(viewModel: LauncherViewModel, homePresses: Int) {
                         )
                     },
                     onRename = { viewModel.renameDrawerFolder(drawerFolder.id, it) },
+                    look = folderLook,
                     onDismiss = { keyboard?.hide(); openDrawerFolderId = null },
                     onDragStarted = {
                         keyboard?.hide()

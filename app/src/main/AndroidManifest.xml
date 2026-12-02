@@ -10,6 +10,8 @@
     <!-- Actualizarse sola -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" />
+    <!-- Gesto "deslizar hacia abajo" → bajar las notificaciones -->
+    <uses-permission android:name="android.permission.EXPAND_STATUS_BAR" />
 
     <!-- Android 11+: declara que necesitamos ver todas las apps con ícono -->
     <queries>
@@ -94,6 +96,20 @@
                 <action android:name="android.content.pm.action.CONFIRM_PIN_SHORTCUT" />
             </intent-filter>
         </activity>
+
+        <!-- Gestos: apagar pantalla y apps recientes (no lee la pantalla) -->
+        <service
+            android:name=".gestures.NonoAccessibilityService"
+            android:exported="true"
+            android:label="Nono Launcher (gestos)"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/accessibility_config" />
+        </service>
 
         <!-- Cuenta notificaciones para los globitos de los íconos -->
         <service

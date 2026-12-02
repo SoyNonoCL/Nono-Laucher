@@ -150,6 +150,44 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
     var homeLook by mutableStateOf(prefs.homeLook)
         private set
 
+    // ---------- F, G, H, I ----------
+
+    var menuStyle by mutableStateOf(prefs.menuStyle)
+        private set
+    var showAppShortcuts by mutableStateOf(prefs.showAppShortcuts)
+        private set
+    var badgeLook by mutableStateOf(prefs.badgeLook)
+        private set
+    var searchTap by mutableStateOf(prefs.searchTap)
+        private set
+    var drawerOptions by mutableStateOf(prefs.drawerOptions)
+        private set
+    var folderLook by mutableStateOf(prefs.folderLook)
+        private set
+
+    /** Qué hace cada gesto (se lee en cada uso, por si lo cambiaste en Ajustes). */
+    fun gestureAction(g: Gesture): Pair<GestureAction, String?> = GestureAction.parse(prefs.gesture(g))
+
+    /** Accesos directos fijados (para la búsqueda). */
+    fun pinnedShortcuts(): List<AppInfo> = shortcuts
+
+    suspend fun appShortcuts(app: AppInfo) = repo.appShortcuts(app)
+
+    fun launchAppShortcut(s: cl.nono.launcher.data.AppShortcut) {
+        repo.launchAppShortcut(s)
+        prefs.recordLaunch(s.app.key)
+        refreshUsage()
+    }
+
+    /** Pone un atajo de app en el escritorio (con el 📌 del menú). */
+    fun pinAppShortcutToHome(s: cl.nono.launcher.data.AppShortcut) {
+        val key = repo.pinAppShortcut(s)
+        if (key == null) { toast("No se pudo fijar el atajo"); return }
+        store.addPendingPin(key)
+        toast("\"${s.label}\" se agregó al escritorio")
+        refreshApps()
+    }
+
     // ---------- Deshacer ----------
 
     /** Lo último que quitaste (se puede deshacer por unos segundos). */
@@ -243,6 +281,12 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         applyGridIfChanged()
         showSuggestions = prefs.showSuggestions
         homeLook = prefs.homeLook
+        menuStyle = prefs.menuStyle
+        showAppShortcuts = prefs.showAppShortcuts
+        badgeLook = prefs.badgeLook
+        searchTap = prefs.searchTap
+        drawerOptions = prefs.drawerOptions
+        folderLook = prefs.folderLook
         viewModelScope.launch { BackupManager.autoBackupIfDue(getApplication(), prefs) }
         applyCustomizations()
         refreshUsage()

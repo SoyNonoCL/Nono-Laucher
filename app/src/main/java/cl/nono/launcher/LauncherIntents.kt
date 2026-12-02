@@ -44,6 +44,23 @@ object LauncherIntents {
         Intent(Intent.ACTION_VIEW, Uri.parse("https://www.google.com/search?q=" + Uri.encode(query))),
     )
 
+    /** "Buscar con…" desde la búsqueda de Nono. */
+    fun searchWith(context: Context, provider: SearchProvider, query: String) {
+        val q = Uri.encode(query)
+        when (provider) {
+            SearchProvider.GOOGLE -> webSearch(context, query)
+            SearchProvider.PLAY -> start(context, Intent(Intent.ACTION_VIEW, Uri.parse("market://search?q=$q")),
+                Intent(Intent.ACTION_VIEW, Uri.parse("https://play.google.com/store/search?q=$q")))
+            SearchProvider.YOUTUBE -> start(context, Intent(Intent.ACTION_VIEW, Uri.parse("https://www.youtube.com/results?search_query=$q")))
+            SearchProvider.MAPS -> start(context, Intent(Intent.ACTION_VIEW, Uri.parse("geo:0,0?q=$q")),
+                Intent(Intent.ACTION_VIEW, Uri.parse("https://www.google.com/maps/search/$q")))
+            SearchProvider.SPOTIFY -> start(context, Intent(Intent.ACTION_VIEW, Uri.parse("spotify:search:$q")),
+                Intent(Intent.ACTION_VIEW, Uri.parse("https://open.spotify.com/search/$q")))
+            SearchProvider.WIKIPEDIA -> start(context, Intent(Intent.ACTION_VIEW, Uri.parse("https://es.wikipedia.org/w/index.php?search=$q")))
+        }
+    }
+
+    /** Linterna, Ajustes de widgets, etc. no tienen intent: los maneja SystemActions. */
     fun calendar(context: Context) = start(
         context,
         Intent.makeMainSelectorActivity(Intent.ACTION_MAIN, Intent.CATEGORY_APP_CALENDAR),
@@ -97,4 +114,8 @@ object LauncherIntents {
         context,
         Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${context.packageName}")),
     )
+}
+
+enum class SearchProvider(val label: String) {
+    GOOGLE("Google"), PLAY("Play Store"), YOUTUBE("YouTube"), MAPS("Maps"), SPOTIFY("Spotify"), WIKIPEDIA("Wikipedia")
 }

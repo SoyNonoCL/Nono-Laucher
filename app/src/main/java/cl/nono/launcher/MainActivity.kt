@@ -23,6 +23,9 @@ class MainActivity : ComponentActivity() {
     /** Cuenta las veces que se aprieta "Inicio" estando ya en el launcher. */
     private var homePresses by mutableIntStateOf(0)
 
+    /** true si Nono ya estaba a la vista cuando apretaste Inicio (para el gesto "Inicio otra vez"). */
+    private var homeWasVisible = false
+
     override fun onCreate(savedInstanceState: Bundle?) {
         // Barras del sistema transparentes con íconos blancos (sobre el fondo de pantalla)
         enableEdgeToEdge(
@@ -33,7 +36,7 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             NonoTheme {
-                LauncherScreen(viewModel = viewModel, homePresses = homePresses)
+                LauncherScreen(viewModel = viewModel, homePresses = homePresses, homeWasVisible = { homeWasVisible })
             }
         }
     }
@@ -79,6 +82,7 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         if (intent.action == Intent.ACTION_MAIN && intent.hasCategory(Intent.CATEGORY_HOME)) {
+            homeWasVisible = lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)
             homePresses++
         }
     }

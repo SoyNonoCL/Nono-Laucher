@@ -62,7 +62,22 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import cl.nono.launcher.DrawerLayout
+import cl.nono.launcher.DrawerOptions
 import cl.nono.launcher.data.AppCategories
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.launch
 import cl.nono.launcher.data.AppInfo
 import cl.nono.launcher.data.DragSource
 import cl.nono.launcher.data.Folder
@@ -100,7 +115,11 @@ fun AppDrawer(
     customCategories: List<String> = emptyList(),
     categoryMenu: (String) -> List<MenuAction> = { emptyList() },
     drawerMenu: List<MenuAction> = emptyList(),
+    options: DrawerOptions = DrawerOptions(),
 ) {
+    val searchFocus = remember { FocusRequester() }
+    // Abrir el teclado al abrir el cajón (opcional)
+    LaunchedEffect(options.showKeyboard) { if (options.showKeyboard) runCatching { searchFocus.requestFocus() } }
     var query by rememberSaveable { mutableStateOf("") }
     var workTab by rememberSaveable { mutableStateOf(false) }
     var category by rememberSaveable { mutableStateOf<String?>(null) }
@@ -141,6 +160,22 @@ fun AppDrawer(
         }
     }
     val shownFolders = if (!searching && category == null) tabFolders else emptyList()
+
+    // Sugerencias (se calculan acá para saber cuántos elementos van antes de la lista A–Z)
+    val tabKeysMap = remember(tabApps) { tabApps.associateBy { it.key } }
+    val showSugg = showSuggestions && !searching && category == null
+    val recent = if (showSugg) recentKeys.mapNotNull { tabKeysMap[it] }.take(columns) else emptyList()
+    val top = if (showSugg) topKeys.mapNotNull { tabKeysMap[it] }.filter { it !in recent }.take(columns) else emptyList()
+
+    // Lista principal: carpetas primero, o mezcladas por nombre con las apps
+    val mainEntries: List<Any> = remember(shownFolders, shownApps, options.foldersFirst) {
+        if (options.foldersFirst) shownFolders + shownApps
+        else (shownFolders + shownApps).sortedBy { normalize(if (it is Folder) it.name else (it as AppInfo).label) }
+    }
+    val prefixCount = (if (recent.isNotEmpty()) 1 + recent.size else 0) +
+        (if (top.isNotEmpty()) 1 + top.size else 0) +
+        (if (recent.isNotEmpty() || top.isNotEmpty()) 1 else 0)
+    val paged = options.layout == DrawerLayout.PAGED && !searching
 
     // Si la lista ya está arriba del todo y sigues tirando hacia abajo, se cierra
     val pullToClose = remember {
@@ -213,7 +248,7 @@ fun AppDrawer(
                 focusedIndicatorColor = Color.Transparent,
                 unfocusedIndicatorColor = Color.Transparent,
             ),
-            modifier = Modifier.weight(1f).padding(start = 16.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+            modifier = Modifier.weight(1f).padding(start = 16.dp, end = 4.dp, top = 4.dp, bottom = 4.dp).focusRequester(searchFocus),
         )
             // Menú ⋮: nueva carpeta, nueva categoría, ajustes del cajón
             var menuOpen by remember { mutableStateOf(false) }
@@ -267,32 +302,48 @@ fun AppDrawer(
                 modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
             ) {
                 item {
-                    CategoryChip("Todas", selected = category == null, menu = emptyList()) { category = null }
+                    CategoryChip("Todas", selected = category == null, menu = emptyList(), asTab = options.filtersAsTabs) { category = null }
                 }
                 items(categories) { c ->
                     // Las categorías tuyas se pueden renombrar o eliminar manteniéndolas presionadas
-                    CategoryChip(c, selected = category == c, menu = if (c in customCategories) categoryMenu(c) else emptyList()) {
+                    CategoryChip(c, selected = category == c, menu = if (c in customCategories) categoryMenu(c) else emptyList(), asTab = options.filtersAsTabs) {
                         category = if (category == c) null else c
                     }
                 }
             }
         }
 
+        if (paged) {
+            PagedDrawer(
+                entries = mainEntries,
+                columns = columns,
+                appsByKey = appsByKey,
+                style = style,
+                drag = drag,
+                menuFor = menuFor,
+                folderMenu = folderMenu,
+                onLaunch = onLaunch,
+                onOpenFolder = onOpenFolder,
+                onDragStarted = onDragStarted,
+                modifier = Modifier.weight(1f).fillMaxWidth().alpha(if (workTab && workPaused) 0.5f else 1f),
+            )
+            return@Column
+        }
+
+        val scope = rememberCoroutineScope()
+        Row(Modifier.weight(1f).fillMaxWidth()) {
         LazyVerticalGrid(
             state = gridState,
             columns = GridCells.Fixed(columns),
             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
             modifier = Modifier
                 .weight(1f)
-                .fillMaxWidth()
+                .fillMaxHeight()
                 .alpha(if (workTab && workPaused && !searching) 0.5f else 1f)
                 .nestedScroll(pullToClose),
         ) {
             // Recientes y más usadas (solo en "Todas", sin buscar)
-            if (showSuggestions && !searching && category == null) {
-                val tabKeys = tabApps.associateBy { it.key }
-                val recent = recentKeys.mapNotNull { tabKeys[it] }.take(columns)
-                val top = topKeys.mapNotNull { tabKeys[it] }.filter { it !in recent }.take(columns)
+            if (showSugg) {
                 listOf("Recientes" to recent, "Más usadas" to top).forEach { (title, list) ->
                     if (list.isNotEmpty()) {
                         item(span = { GridItemSpan(maxLineSpan) }, key = "h:$title") {
@@ -328,17 +379,19 @@ fun AppDrawer(
                 }
             }
 
-            // Tus carpetas primero
-            items(shownFolders, key = { "dfolder:" + it.id }) { folder ->
-                TapMenuItem(
-                    menu = folderMenu(folder),
-                    onTap = { onOpenFolder(folder) },
-                    modifier = Modifier.padding(vertical = 4.dp),
-                ) {
-                    FolderVisual(folder, appsByKey, style)
+            // Tus carpetas (primero o mezcladas) y las apps
+            items(mainEntries, key = { if (it is Folder) "dfolder:" + it.id else (it as AppInfo).key }) { entry ->
+                if (entry is Folder) {
+                    TapMenuItem(
+                        menu = folderMenu(entry),
+                        onTap = { onOpenFolder(entry) },
+                        modifier = Modifier.padding(vertical = 4.dp),
+                    ) {
+                        FolderVisual(entry, appsByKey, style)
+                    }
+                    return@items
                 }
-            }
-            items(shownApps, key = { it.key }) { app ->
+                val app = entry as AppInfo
                 // Mantener presionado y arrastrar → el cajón se esconde y la pones en el escritorio
                 DraggableItem(
                     key = app.key,
@@ -383,15 +436,172 @@ fun AppDrawer(
             }
             item(span = { GridItemSpan(maxLineSpan) }) { Spacer(Modifier.height(24.dp)) }
         }
+            // Barra A–Z al costado (toca o desliza para saltar a una letra)
+            if (options.azBar && !searching && mainEntries.size > 20) {
+                val letters = remember(mainEntries) {
+                    mainEntries.map { firstLetter(if (it is Folder) it.name else (it as AppInfo).label) }.distinct()
+                }
+                AzBar(letters) { letter ->
+                    val idx = mainEntries.indexOfFirst { firstLetter(if (it is Folder) it.name else (it as AppInfo).label) == letter }
+                    if (idx >= 0) scope.launch { gridState.scrollToItem(prefixCount + idx) }
+                }
+            }
+        }
+    }
+}
+
+private fun firstLetter(label: String): String {
+    val c = normalize(label).firstOrNull() ?: return "#"
+    return if (c.isLetter()) c.uppercaseChar().toString() else "#"
+}
+
+/** Barra de letras A–Z. */
+@Composable
+private fun AzBar(letters: List<String>, onLetter: (String) -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    var active by remember { mutableStateOf<String?>(null) }
+    val current by rememberUpdatedState(letters)
+    var height by remember { mutableStateOf(1) }
+    fun pick(y: Float) {
+        val list = current
+        if (list.isEmpty()) return
+        val i = ((y / height) * list.size).toInt().coerceIn(0, list.size - 1)
+        if (active != list[i]) { active = list[i]; onLetter(list[i]) }
+    }
+    Box(Modifier.fillMaxHeight().width(28.dp)) {
+        Column(
+            Modifier
+                .fillMaxHeight()
+                .width(28.dp)
+                .padding(vertical = 8.dp)
+                .onSizeChanged { height = it.height.coerceAtLeast(1) }
+                .pointerInput(Unit) {
+                    awaitEachGesture {
+                        val down = awaitFirstDown()
+                        pick(down.position.y)
+                        do {
+                            val e = awaitPointerEvent()
+                            e.changes.forEach { if (it.pressed) { pick(it.position.y); it.consume() } }
+                        } while (e.changes.any { it.pressed })
+                        active = null
+                    }
+                },
+            verticalArrangement = Arrangement.SpaceEvenly,
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            letters.forEach { l ->
+                Text(
+                    l,
+                    fontSize = 11.sp,
+                    fontWeight = if (l == active) FontWeight.Bold else FontWeight.Normal,
+                    color = if (l == active) colors.primary else colors.onSurfaceVariant,
+                )
+            }
+        }
+    }
+    // Letra grande mientras deslizas
+    active?.let { l ->
+        androidx.compose.ui.window.Popup(alignment = Alignment.Center) {
+            Box(
+                Modifier.size(72.dp).clip(CircleShape).background(colors.primaryContainer),
+                contentAlignment = Alignment.Center,
+            ) { Text(l, fontSize = 34.sp, fontWeight = FontWeight.Bold, color = colors.onPrimaryContainer) }
+        }
+    }
+}
+
+/** Cajón por páginas (como el del Nova "horizontal"). */
+@Composable
+private fun PagedDrawer(
+    entries: List<Any>,
+    columns: Int,
+    appsByKey: Map<String, AppInfo>,
+    style: IconStyle,
+    drag: DragController,
+    menuFor: (AppInfo) -> List<MenuAction>,
+    folderMenu: (Folder) -> List<MenuAction>,
+    onLaunch: (AppInfo) -> Unit,
+    onOpenFolder: (Folder) -> Unit,
+    onDragStarted: () -> Unit,
+    modifier: Modifier,
+) {
+    val colors = MaterialTheme.colorScheme
+    BoxWithConstraints(modifier) {
+        val cellH = style.iconSize + (if (style.showLabels) 34.dp else 14.dp) + 8.dp
+        val rows = ((maxHeight - 40.dp) / cellH).toInt().coerceAtLeast(2)
+        val perPage = rows * columns
+        val pages = entries.chunked(perPage).ifEmpty { listOf(emptyList()) }
+        val pager = rememberPagerState { pages.size }
+        Column(Modifier.fillMaxSize()) {
+            HorizontalPager(state = pager, modifier = Modifier.weight(1f).fillMaxWidth()) { page ->
+                Column(Modifier.fillMaxSize().padding(horizontal = 8.dp)) {
+                    pages[page].chunked(columns).forEach { row ->
+                        Row(Modifier.fillMaxWidth().height(cellH)) {
+                            row.forEach { entry ->
+                                Box(Modifier.weight(1f)) {
+                                    if (entry is Folder) {
+                                        TapMenuItem(menu = folderMenu(entry), onTap = { onOpenFolder(entry) }) {
+                                            FolderVisual(entry, appsByKey, style)
+                                        }
+                                    } else {
+                                        val app = entry as AppInfo
+                                        DraggableItem(
+                                            key = app.key,
+                                            source = DragSource.FromDrawer,
+                                            controller = drag,
+                                            menu = menuFor(app),
+                                            onTap = { onLaunch(app) },
+                                            onDragStarted = onDragStarted,
+                                        ) { AppVisual(app, style) }
+                                    }
+                                }
+                            }
+                            repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
+                        }
+                    }
+                }
+            }
+            // Puntitos de página
+            Row(Modifier.fillMaxWidth().height(32.dp), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+                repeat(pages.size) { i ->
+                    Box(
+                        Modifier.padding(3.dp).size(if (i == pager.currentPage) 8.dp else 6.dp).clip(CircleShape)
+                            .background(if (i == pager.currentPage) colors.primary else colors.onSurfaceVariant.copy(alpha = 0.4f)),
+                    )
+                }
+            }
+        }
     }
 }
 
 /** Chip de categoría; si tiene menú, se abre manteniéndolo presionado. */
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
-private fun CategoryChip(text: String, selected: Boolean, menu: List<MenuAction>, onClick: () -> Unit) {
+private fun CategoryChip(text: String, selected: Boolean, menu: List<MenuAction>, asTab: Boolean = false, onClick: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     var open by remember { mutableStateOf(false) }
+    if (asTab) {
+        // Estilo "pestañas": texto con una línea debajo de la elegida
+        Box {
+            Column(
+                Modifier
+                    .combinedClickable(onClick = onClick, onLongClick = if (menu.isNotEmpty()) ({ open = true }) else null)
+                    .padding(horizontal = 6.dp, vertical = 6.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Text(
+                    text,
+                    color = if (selected) colors.primary else colors.onSurfaceVariant,
+                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                    style = MaterialTheme.typography.labelLarge,
+                )
+                Spacer(Modifier.height(4.dp))
+                Box(Modifier.height(3.dp).width(if (selected) 28.dp else 0.dp).clip(CircleShape).background(colors.primary))
+            }
+            ActionMenu(expanded = open, onDismiss = { open = false }, actions = menu)
+        }
+        return
+    }
     Box {
         Box(
             Modifier

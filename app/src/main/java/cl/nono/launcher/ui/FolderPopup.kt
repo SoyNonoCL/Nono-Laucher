@@ -1,5 +1,7 @@
 package cl.nono.launcher.ui
 
+import cl.nono.launcher.FolderBackground
+import cl.nono.launcher.FolderLook
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -68,8 +70,16 @@ fun FolderPopup(
     onDragStarted: () -> Unit,
     modifier: Modifier = Modifier,
     editableName: Boolean = true,
+    look: FolderLook = FolderLook(),
 ) {
     val colors = MaterialTheme.colorScheme
+    val cols = look.columns.coerceIn(3, 6)
+    val (panel, onPanel) = when (look.background) {
+        FolderBackground.THEME -> colors.surfaceContainer to colors.onSurface
+        FolderBackground.LIGHT -> Color(0xFFF4F4F4) to Color(0xFF1B1B1B)
+        FolderBackground.DARK -> Color(0xFF1E1E1E) to Color.White
+        FolderBackground.GLASS -> Color.White.copy(alpha = 0.18f) to Color.White
+    }
     val focus = LocalFocusManager.current
     var name by remember(folder.id) { mutableStateOf(folder.name) }
     val nameFocus = remember { FocusRequester() }
@@ -87,14 +97,14 @@ fun FolderPopup(
             Modifier
                 .padding(horizontal = 24.dp)
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(32.dp))
-                .background(colors.surfaceContainer)
+                .clip(RoundedCornerShape(look.radius.dp))
+                .background(panel)
                 .pointerInput(Unit) { detectTapGestures { focus.clearFocus() } } // no cerrar al tocar dentro
                 .padding(16.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             // Nombre editable con un lápiz chico al lado
-            Row(
+            if (look.showName) Row(
                 modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.Center,
@@ -108,7 +118,7 @@ fun FolderPopup(
                     singleLine = true,
                     readOnly = !editableName,
                     textStyle = MaterialTheme.typography.titleLarge.copy(
-                        color = colors.onSurface,
+                        color = onPanel,
                         textAlign = TextAlign.Center,
                     ),
                     cursorBrush = SolidColor(colors.primary),
@@ -133,9 +143,10 @@ fun FolderPopup(
                         .clickable { nameFocus.requestFocus() },
                 )
             }
-            Spacer(Modifier.height(12.dp))
+            if (look.showName) Spacer(Modifier.height(12.dp))
+            val appStyle = style.copy(onWallpaper = look.background == FolderBackground.GLASS || look.background == FolderBackground.DARK)
 
-            apps.chunked(4).forEach { row ->
+            apps.chunked(cols).forEach { row ->
                 Row(Modifier.fillMaxWidth()) {
                     row.forEach { app ->
                         DraggableItem(
@@ -147,10 +158,10 @@ fun FolderPopup(
                             onDragStarted = onDragStarted,
                             modifier = Modifier.weight(1f),
                         ) {
-                            AppVisual(app, style)
+                            AppVisual(app, appStyle)
                         }
                     }
-                    repeat(4 - row.size) { Spacer(Modifier.weight(1f)) }
+                    repeat(cols - row.size) { Spacer(Modifier.weight(1f)) }
                 }
             }
         }

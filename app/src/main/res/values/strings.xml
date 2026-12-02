@@ -1,4 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Nono Launcher</string>
+    <string name="accessibility_description">Permite que los gestos de Nono Launcher apaguen la pantalla y abran las apps recientes. Nono no lee nada de lo que aparece en tu pantalla.</string>
 </resources>
