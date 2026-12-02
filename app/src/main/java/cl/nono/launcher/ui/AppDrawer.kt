@@ -53,6 +53,9 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import cl.nono.launcher.LauncherConfig
 import cl.nono.launcher.data.AppInfo
+import cl.nono.launcher.data.DragSource
+import cl.nono.launcher.ui.drag.DragController
+import cl.nono.launcher.ui.drag.DraggableItem
 import java.text.Normalizer
 
 /**
@@ -67,6 +70,9 @@ fun AppDrawer(
     menuFor: (AppInfo) -> List<MenuAction>,
     onWebSearch: (String) -> Unit,
     onClose: () -> Unit,
+    drag: DragController,
+    onDragStarted: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     var query by rememberSaveable { mutableStateOf("") }
     val close by rememberUpdatedState(onClose)
@@ -95,7 +101,7 @@ fun AppDrawer(
     }
 
     Column(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxSize()
             .background(colors.surface)
             .systemBarsPadding()
@@ -163,13 +169,18 @@ fun AppDrawer(
                 .nestedScroll(pullToClose),
         ) {
             items(filtered, key = { it.key }) { app ->
-                AppIcon(
-                    app = app,
+                // Mantener presionado y arrastrar → el cajón se esconde y la pones en el escritorio
+                DraggableItem(
+                    key = app.key,
+                    source = DragSource.FromDrawer,
+                    controller = drag,
                     menu = menuFor(app),
-                    onClick = { onLaunch(app) },
-                    onWallpaper = false,
+                    onTap = { onLaunch(app) },
+                    onDragStarted = onDragStarted,
                     modifier = Modifier.padding(vertical = 4.dp),
-                )
+                ) {
+                    AppVisual(app, showLabel = true, onWallpaper = false)
+                }
             }
             // Como en Pixel: opción para buscar en la web lo que escribiste
             if (query.isNotBlank()) {

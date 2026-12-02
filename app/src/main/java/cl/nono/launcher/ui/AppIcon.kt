@@ -5,8 +5,10 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -41,6 +43,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import cl.nono.launcher.data.AppInfo
+import cl.nono.launcher.data.Folder
+import cl.nono.launcher.data.Keys
 
 /** Una opción del menú que aparece al mantener presionado. */
 data class MenuAction(val label: String, val icon: ImageVector, val onClick: () -> Unit)
@@ -51,11 +55,13 @@ val WallpaperTextStyle = TextStyle(
     shadow = Shadow(Color.Black.copy(alpha = 0.6f), Offset(0f, 1f), 6f),
 )
 
+private val IconSize = 54.dp
+
 /** Menú emergente estilo Material You. */
 @Composable
 fun ActionMenu(expanded: Boolean, onDismiss: () -> Unit, actions: List<MenuAction>) {
     DropdownMenu(
-        expanded = expanded,
+        expanded = expanded && actions.isNotEmpty(),
         onDismissRequest = onDismiss,
         shape = RoundedCornerShape(20.dp),
         containerColor = MaterialTheme.colorScheme.surfaceContainer,
@@ -73,111 +79,104 @@ fun ActionMenu(expanded: Boolean, onDismiss: () -> Unit, actions: List<MenuActio
     }
 }
 
-/**
- * Ícono de una app: toque = abrir, mantener presionado = menú.
- * [onWallpaper] = true en el escritorio (texto blanco con sombra),
- * false en el cajón (texto con el color del tema).
- */
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun AppIcon(
-    app: AppInfo,
-    menu: List<MenuAction>,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    showLabel: Boolean = true,
-    onWallpaper: Boolean = true,
-) {
-    var menuOpen by remember { mutableStateOf(false) }
-    val haptic = LocalHapticFeedback.current
-
-    Box(modifier) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(16.dp))
-                .combinedClickable(
-                    onClick = onClick,
-                    onLongClick = {
-                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                        menuOpen = true
-                    },
-                )
-                .padding(vertical = 6.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            Image(
-                bitmap = app.icon,
-                contentDescription = app.label,
-                modifier = Modifier.size(54.dp),
-            )
-            if (showLabel) {
-                Spacer(Modifier.height(6.dp))
-                Text(
-                    text = app.label,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    textAlign = TextAlign.Center,
-                    style = if (onWallpaper) {
-                        WallpaperTextStyle.copy(fontSize = 12.sp)
-                    } else {
-                        TextStyle(fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurface)
-                    },
-                    modifier = Modifier.padding(horizontal = 2.dp),
-                )
-            }
-        }
-
-        ActionMenu(expanded = menuOpen, onDismiss = { menuOpen = false }, actions = menu)
-    }
+private fun ItemLabel(text: String, onWallpaper: Boolean) {
+    Spacer(Modifier.height(6.dp))
+    Text(
+        text = text,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        textAlign = TextAlign.Center,
+        style = if (onWallpaper) {
+            WallpaperTextStyle.copy(fontSize = 12.sp)
+        } else {
+            TextStyle(fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurface)
+        },
+        modifier = Modifier.padding(horizontal = 2.dp),
+    )
 }
 
 /**
- * Ícono de "Ajustes de Nono" para el dock: un toque = abrir ajustes,
- * mantener presionado = menú (quitar del dock).
+ * Dibuja lo que haya en una casilla: app, carpeta o ícono de ajustes.
+ * [onWallpaper] = true en el escritorio (texto blanco con sombra).
  */
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun SettingsShortcutIcon(
-    onClick: () -> Unit,
-    menu: List<MenuAction>,
-    modifier: Modifier = Modifier,
+fun ItemVisual(
+    key: String,
+    appsByKey: Map<String, AppInfo>,
+    folders: Map<String, Folder>,
+    showLabel: Boolean,
+    onWallpaper: Boolean = true,
 ) {
-    var menuOpen by remember { mutableStateOf(false) }
-    val haptic = LocalHapticFeedback.current
-    val colors = MaterialTheme.colorScheme
+    when {
+        Keys.isSettings(key) -> SettingsVisual(showLabel, onWallpaper)
+        Keys.isFolder(key) -> folders[Keys.folderId(key)]?.let { FolderVisual(it, appsByKey, showLabel, onWallpaper) }
+        else -> appsByKey[key]?.let { AppVisual(it, showLabel, onWallpaper) }
+    }
+}
 
-    Box(modifier) {
+@Composable
+fun AppVisual(app: AppInfo, showLabel: Boolean, onWallpaper: Boolean) {
+    Column(
+        modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Image(bitmap = app.icon, contentDescription = app.label, modifier = Modifier.size(IconSize))
+        if (showLabel) ItemLabel(app.label, onWallpaper)
+    }
+}
+
+/** Carpeta estilo Pixel: círculo con hasta 4 íconos chiquitos. */
+@Composable
+fun FolderVisual(folder: Folder, appsByKey: Map<String, AppInfo>, showLabel: Boolean, onWallpaper: Boolean) {
+    val bg = if (onWallpaper) Color.White.copy(alpha = 0.3f) else MaterialTheme.colorScheme.surfaceContainerHighest
+    Column(
+        modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
         Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(16.dp))
-                .combinedClickable(
-                    onClick = onClick,
-                    onLongClick = {
-                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                        menuOpen = true
-                    },
-                )
-                .padding(vertical = 6.dp),
+            modifier = Modifier.size(IconSize).clip(CircleShape).background(bg),
             contentAlignment = Alignment.Center,
         ) {
-            Box(
-                modifier = Modifier
-                    .size(54.dp)
-                    .clip(CircleShape)
-                    .background(colors.primaryContainer),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    imageVector = Icons.Default.Settings,
-                    contentDescription = "Ajustes de Nono",
-                    tint = colors.onPrimaryContainer,
-                    modifier = Modifier.size(28.dp),
-                )
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                for (row in 0..1) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                        for (col in 0..1) {
+                            val app = folder.apps.getOrNull(row * 2 + col)?.let { appsByKey[it] }
+                            if (app != null) {
+                                Image(app.icon, contentDescription = null, modifier = Modifier.size(19.dp))
+                            } else {
+                                Spacer(Modifier.size(19.dp))
+                            }
+                        }
+                    }
+                }
             }
         }
-        ActionMenu(expanded = menuOpen, onDismiss = { menuOpen = false }, actions = menu)
+        if (showLabel) ItemLabel(folder.name, onWallpaper)
+    }
+}
+
+/** Ícono de "Ajustes de Nono". */
+@Composable
+fun SettingsVisual(showLabel: Boolean, onWallpaper: Boolean) {
+    val colors = MaterialTheme.colorScheme
+    Column(
+        modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Box(
+            modifier = Modifier.size(IconSize).clip(CircleShape).background(colors.primaryContainer),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = Icons.Default.Settings,
+                contentDescription = "Ajustes de Nono",
+                tint = colors.onPrimaryContainer,
+                modifier = Modifier.size(28.dp),
+            )
+        }
+        if (showLabel) ItemLabel("Ajustes", onWallpaper)
     }
 }
 

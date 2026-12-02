@@ -1,0 +1,127 @@
+package cl.nono.launcher.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.systemBarsPadding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import cl.nono.launcher.data.AppInfo
+import cl.nono.launcher.data.DragSource
+import cl.nono.launcher.data.Folder
+import cl.nono.launcher.ui.drag.DragController
+import cl.nono.launcher.ui.drag.DraggableItem
+
+/**
+ * Carpeta abierta: nombre editable (tócalo para cambiarlo) y sus apps.
+ * Arrastra una app hacia afuera para sacarla.
+ */
+@Composable
+fun FolderPopup(
+    folder: Folder,
+    appsByKey: Map<String, AppInfo>,
+    drag: DragController,
+    onLaunch: (AppInfo) -> Unit,
+    appMenu: (AppInfo) -> List<MenuAction>,
+    onRename: (String) -> Unit,
+    onDismiss: () -> Unit,
+    onDragStarted: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = MaterialTheme.colorScheme
+    val focus = LocalFocusManager.current
+    var name by remember(folder.id) { mutableStateOf(folder.name) }
+    val apps = folder.apps.mapNotNull { appsByKey[it] }
+
+    Box(
+        modifier
+            .fillMaxSize()
+            .background(Color.Black.copy(alpha = 0.35f))
+            .pointerInput(Unit) { detectTapGestures { onDismiss() } }
+            .systemBarsPadding(),
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(
+            Modifier
+                .padding(horizontal = 24.dp)
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(32.dp))
+                .background(colors.surfaceContainer)
+                .pointerInput(Unit) { detectTapGestures { focus.clearFocus() } } // no cerrar al tocar dentro
+                .padding(16.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            BasicTextField(
+                value = name,
+                onValueChange = {
+                    name = it
+                    onRename(it.ifBlank { "Carpeta" })
+                },
+                singleLine = true,
+                textStyle = MaterialTheme.typography.titleLarge.copy(
+                    color = colors.onSurface,
+                    textAlign = TextAlign.Center,
+                ),
+                cursorBrush = SolidColor(colors.primary),
+                keyboardOptions = KeyboardOptions(
+                    capitalization = KeyboardCapitalization.Sentences,
+                    imeAction = ImeAction.Done,
+                ),
+                keyboardActions = KeyboardActions(onDone = { focus.clearFocus() }),
+                modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+            )
+            Text(
+                "Toca el nombre para cambiarlo",
+                style = MaterialTheme.typography.labelSmall,
+                color = colors.onSurfaceVariant,
+            )
+            Spacer(Modifier.height(12.dp))
+
+            apps.chunked(4).forEach { row ->
+                Row(Modifier.fillMaxWidth()) {
+                    row.forEach { app ->
+                        DraggableItem(
+                            key = app.key,
+                            source = DragSource.FromFolder(folder.id),
+                            controller = drag,
+                            menu = appMenu(app),
+                            onTap = { onLaunch(app) },
+                            onDragStarted = onDragStarted,
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            AppVisual(app, showLabel = true, onWallpaper = false)
+                        }
+                    }
+                    repeat(4 - row.size) { Spacer(Modifier.weight(1f)) }
+                }
+            }
+        }
+    }
+}

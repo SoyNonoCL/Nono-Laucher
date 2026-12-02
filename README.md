@@ -2,15 +2,18 @@
 
 Launcher para Android estilo Pixel, hecho desde cero con Kotlin + Jetpack Compose.
 
-## Lo que trae (etapa A)
+## Lo que trae
 - Estilo Pixel: colores Material You, "De un vistazo" (fecha + clima), dock sin fondo y barra de búsqueda abajo
 - Cajón de apps con buscador (ignora tildes) y opción de buscar en Google
 - Cambiar el nombre de cualquier app (mantener presionado → Cambiar nombre)
 - Se actualiza solo desde GitHub Releases
 - Mantener presionado un espacio vacío → Fondo de pantalla / Ajustes de Nono
+- Ícono de ajustes en el dock (un toque) con acceso a los ajustes del teléfono
+- **Arrastrar íconos** (etapa B): en el escritorio, en el dock, desde el cajón y entre pantallas (borde)
+- **Carpetas**: suelta una app sobre otra; toca el nombre para cambiarlo; arrastra hacia afuera para sacar
+- Zonas "Quitar" y "Desinstalar" arriba mientras arrastras
 
 ## Próximas etapas
-- **B:** arrastrar íconos (escritorio, cajón, entre pantallas, dock) + carpetas
 - **C:** cambiar íconos (packs, imagen de galería, íconos temáticos)
 - **D:** widgets
 
@@ -33,7 +36,8 @@ Cada vez que se sube un cambio a `main`, GitHub Actions:
 | `LauncherConfig.kt` | Tamaño de grilla, páginas, dock |
 | `LauncherIntents.kt` | Abrir Google, calendario, fondo de pantalla, etc. |
 | `data/` | Apps instaladas, distribución del escritorio, preferencias |
-| `ui/` | Escritorio, cajón, ícono, "De un vistazo", diálogo de nombre |
+| `ui/` | Escritorio, cajón, carpetas, íconos, "De un vistazo", diálogo de nombre |
+| `ui/drag/` | Arrastrar y soltar |
 | `update/` | Buscar, descargar e instalar actualizaciones |
 | `weather/` | Clima con Open-Meteo |
 | `settings/` | Pantalla "Ajustes de Nono" |
