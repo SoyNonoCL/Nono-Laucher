@@ -58,6 +58,16 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import cl.nono.launcher.BuildConfig
 import cl.nono.launcher.LauncherIntents
+import cl.nono.launcher.icons.IconPack
+import cl.nono.launcher.icons.IconPackManager
+import cl.nono.launcher.icons.ThemedIcons
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.size
+import androidx.compose.material.icons.filled.Face
+import androidx.compose.material3.RadioButton
+import androidx.compose.runtime.produceState
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import cl.nono.launcher.badges.Badges
 import cl.nono.launcher.data.UserPrefs
 import cl.nono.launcher.ui.theme.NonoTheme
@@ -95,6 +105,13 @@ private fun SettingsScreen(resumeTick: Int, onBack: () -> Unit) {
     var autoUpdate by remember { mutableStateOf(prefs.autoUpdate) }
     var weatherOn by remember { mutableStateOf(prefs.weatherEnabled) }
     var badgesOn by remember { mutableStateOf(prefs.badgesEnabled) }
+    var iconPack by remember { mutableStateOf(prefs.iconPack) }
+    var themed by remember { mutableStateOf(prefs.themedIcons) }
+    var choosingPack by remember { mutableStateOf(false) }
+    var confirmIconReset by remember { mutableStateOf(false) }
+    val packs by produceState<List<IconPack>>(emptyList()) {
+        value = withContext(Dispatchers.IO) { IconPackManager.installed(context) }
+    }
     val badgeAccess = remember(resumeTick) { Badges.hasPermission(context) }
     var confirmReset by remember { mutableStateOf(false) }
     var grid by remember { mutableStateOf(prefs.gridSpec) }
@@ -172,6 +189,30 @@ private fun SettingsScreen(resumeTick: Int, onBack: () -> Unit) {
                     modifier = Modifier.clickable { LauncherIntents.allowInstallUpdates(context) },
                 )
             }
+
+            SectionTitle("Íconos")
+            ListItem(
+                headlineContent = { Text("Pack de íconos") },
+                supportingContent = {
+                    Text(packs.firstOrNull { it.packageName == iconPack }?.label ?: if (iconPack == null) "Ninguno (originales)" else "Pack no encontrado")
+                },
+                leadingContent = { Icon(Icons.Default.Face, contentDescription = null) },
+                modifier = Modifier.clickable { choosingPack = true },
+            )
+            SwitchSetting(
+                "Íconos temáticos",
+                themed && ThemedIcons.supported,
+                if (ThemedIcons.supported) "Como en Pixel: toman los colores de tu fondo. Solo apps compatibles"
+                else "Necesita Android 13 o superior",
+            ) {
+                if (ThemedIcons.supported) { themed = it; prefs.themedIcons = it }
+            }
+            ListItem(
+                headlineContent = { Text("Restablecer íconos elegidos a mano") },
+                supportingContent = { Text("Los que cambiaste app por app (pack o galería)") },
+                leadingContent = { Icon(Icons.Default.Refresh, contentDescription = null) },
+                modifier = Modifier.clickable { confirmIconReset = true },
+            )
 
             SectionTitle("Notificaciones")
             SwitchSetting("Globitos con número", badgesOn, "Muestra cuántas notificaciones tiene cada app") {
@@ -257,6 +298,45 @@ private fun SettingsScreen(resumeTick: Int, onBack: () -> Unit) {
         }
     }
 
+    if (choosingPack) {
+        AlertDialog(
+            onDismissRequest = { choosingPack = false },
+            title = { Text("Pack de íconos") },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    PackRow("Ninguno (originales)", null, iconPack == null) {
+                        iconPack = null; prefs.iconPack = null; choosingPack = false
+                    }
+                    packs.forEach { p ->
+                        PackRow(p.label, p, iconPack == p.packageName) {
+                            iconPack = p.packageName; prefs.iconPack = p.packageName; choosingPack = false
+                        }
+                    }
+                    if (packs.isEmpty()) {
+                        Text(
+                            "No encontré packs instalados. Busca \"icon pack\" en Play Store.",
+                            style = MaterialTheme.typography.bodySmall,
+                            modifier = Modifier.padding(top = 8.dp),
+                        )
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { choosingPack = false }) { Text("Cerrar") } },
+        )
+    }
+
+    if (confirmIconReset) {
+        AlertDialog(
+            onDismissRequest = { confirmIconReset = false },
+            title = { Text("¿Restablecer íconos?") },
+            text = { Text("Las apps a las que les cambiaste el ícono vuelven al pack general, al tema o al original.") },
+            confirmButton = {
+                TextButton(onClick = { prefs.clearIconOverrides(); confirmIconReset = false }) { Text("Restablecer") }
+            },
+            dismissButton = { TextButton(onClick = { confirmIconReset = false }) { Text("Cancelar") } },
+        )
+    }
+
     if (confirmReset) {
         AlertDialog(
             onDismissRequest = { confirmReset = false },
@@ -324,6 +404,18 @@ private fun SwitchSetting(title: String, checked: Boolean, subtitle: String? = n
         trailingContent = { Switch(checked = checked, onCheckedChange = onChange) },
         modifier = Modifier.clickable { onChange(!checked) },
     )
+}
+
+@Composable
+private fun PackRow(label: String, pack: IconPack?, selected: Boolean, onClick: () -> Unit) {
+    Row(
+        modifier = Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        RadioButton(selected = selected, onClick = onClick)
+        pack?.icon?.let { Image(it, contentDescription = null, modifier = Modifier.size(32.dp).padding(end = 8.dp)) }
+        Text(label)
+    }
 }
 
 @Composable

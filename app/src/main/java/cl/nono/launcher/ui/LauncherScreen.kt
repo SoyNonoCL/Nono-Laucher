@@ -4,6 +4,7 @@ import android.Manifest
 import android.app.Activity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
@@ -32,6 +33,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Face
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Settings
@@ -91,6 +93,13 @@ fun LauncherScreen(viewModel: LauncherViewModel, homePresses: Int) {
     var renaming by remember { mutableStateOf<AppInfo?>(null) }
     var openDrawerFolderId by rememberSaveable { mutableStateOf<String?>(null) }
     var categoryFor by remember { mutableStateOf<AppInfo?>(null) }
+    var iconFor by remember { mutableStateOf<AppInfo?>(null) }
+    var galleryFor by remember { mutableStateOf<AppInfo?>(null) }
+    val pickImage = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        val app = galleryFor
+        galleryFor = null
+        if (uri != null && app != null) viewModel.setIconFromGallery(app, uri)
+    }
     var drawerFolderFor by remember { mutableStateOf<AppInfo?>(null) }
     val grid = viewModel.grid
     val homeStyle = IconStyle.from(viewModel.homeAppearance, onWallpaper = true)
@@ -198,6 +207,7 @@ fun LauncherScreen(viewModel: LauncherViewModel, homePresses: Int) {
 
     // ----- Menús (mantener presionado) -----
     val rename = { app: AppInfo -> MenuAction("Cambiar nombre", Icons.Default.Edit) { renaming = app } }
+    val changeIcon = { app: AppInfo -> MenuAction("Cambiar ícono", Icons.Default.Face) { iconFor = app } }
     val appInfo = { app: AppInfo -> MenuAction("Info de la app", Icons.Default.Info) { viewModel.openAppInfo(app) } }
     val uninstall = { app: AppInfo -> MenuAction("Desinstalar", Icons.Default.Delete) { viewModel.uninstall(app) } }
     val emptyMenu = remember {
@@ -217,7 +227,8 @@ fun LauncherScreen(viewModel: LauncherViewModel, homePresses: Int) {
                 MenuAction("Eliminar carpeta", Icons.Default.Close) { viewModel.removeAt(slot) },
             )
             else -> viewModel.appsByKey[key]?.let { app ->
-                listOf(rename(app), remove, appInfo(app), uninstall(app))
+                listOf(rename(app),
+                        changeIcon(app), remove, appInfo(app), uninstall(app))
             } ?: emptyList()
         }
     }
@@ -275,6 +286,7 @@ fun LauncherScreen(viewModel: LauncherViewModel, homePresses: Int) {
                         MenuAction("Agregar a carpeta", Icons.AutoMirrored.Filled.List) { drawerFolderFor = app },
                         MenuAction("Cambiar categoría", Icons.Default.Star) { categoryFor = app },
                         rename(app),
+                        changeIcon(app),
                         appInfo(app),
                         uninstall(app),
                     )
@@ -317,6 +329,7 @@ fun LauncherScreen(viewModel: LauncherViewModel, homePresses: Int) {
                                 viewModel.removeFromFolder(folder.id, app.key)
                             },
                             rename(app),
+                        changeIcon(app),
                             appInfo(app),
                             uninstall(app),
                         )
@@ -350,6 +363,7 @@ fun LauncherScreen(viewModel: LauncherViewModel, homePresses: Int) {
                             },
                             MenuAction("Añadir al escritorio", Icons.Default.Add) { viewModel.addToHome(app) },
                             rename(app),
+                        changeIcon(app),
                             appInfo(app),
                             uninstall(app),
                         )
@@ -424,6 +438,22 @@ fun LauncherScreen(viewModel: LauncherViewModel, homePresses: Int) {
             onDismiss = { renaming = null },
             onSave = { viewModel.rename(app, it); renaming = null },
             onReset = { viewModel.rename(app, null); renaming = null },
+        )
+    }
+
+    iconFor?.let { app ->
+        IconPickerDialog(
+            app = app,
+            hasCustom = viewModel.hasCustomIcon(app),
+            onPickPack = { pack, name -> viewModel.setIconFromPack(app, pack, name); iconFor = null },
+            onPickGallery = {
+                galleryFor = app
+                iconFor = null
+                pickImage.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+            },
+            onOriginal = { viewModel.setIconOriginal(app); iconFor = null },
+            onReset = { viewModel.resetIcon(app); iconFor = null },
+            onDismiss = { iconFor = null },
         )
     }
 

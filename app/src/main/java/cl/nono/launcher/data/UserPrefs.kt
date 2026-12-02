@@ -10,6 +10,7 @@ class UserPrefs(context: Context) {
     private val settings = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
     private val labels = context.getSharedPreferences("labels", Context.MODE_PRIVATE)
     private val categories = context.getSharedPreferences("categories", Context.MODE_PRIVATE)
+    private val icons = context.getSharedPreferences("icons", Context.MODE_PRIVATE)
 
     private fun bool(name: String, def: Boolean) = settings.getBoolean(name, def)
     private fun int(name: String, def: Int) = settings.getInt(name, def)
@@ -99,6 +100,30 @@ class UserPrefs(context: Context) {
     fun setCategory(key: String, category: String?) {
         categories.edit().apply { if (category == null) remove(key) else putString(key, category) }.apply()
     }
+
+    // ---------- Íconos ----------
+
+    /** Pack de íconos para todo el launcher (paquete), o null. */
+    var iconPack: String?
+        get() = settings.getString("icon_pack", null)
+        set(value) = settings.edit().putString("icon_pack", value).apply()
+
+    var themedIcons: Boolean
+        get() = bool("themed_icons", false)
+        set(value) = put("themed_icons", value)
+
+    /**
+     * Ícono elegido a mano por app:
+     * "pack:<paquete>|<nombre>", "file:<ruta>" o "original".
+     */
+    fun iconOverrides(): Map<String, String> =
+        icons.all.mapNotNull { (key, value) -> (value as? String)?.let { key to it } }.toMap()
+
+    fun setIconOverride(key: String, value: String?) {
+        icons.edit().apply { if (value == null) remove(key) else putString(key, value) }.apply()
+    }
+
+    fun clearIconOverrides() = icons.edit().clear().apply()
 
     companion object {
         const val HOME = "home"

@@ -11,6 +11,10 @@ import cl.nono.launcher.badges.Badges
 import cl.nono.launcher.data.AppCategories
 import cl.nono.launcher.data.AppInfo
 import cl.nono.launcher.data.AppRepository
+import cl.nono.launcher.data.ORIGINAL_ICON
+import cl.nono.launcher.icons.CustomIcons
+import cl.nono.launcher.icons.IconPackManager
+import cl.nono.launcher.icons.ThemedIcons
 import cl.nono.launcher.data.DragSource
 import cl.nono.launcher.data.DropTarget
 import cl.nono.launcher.data.Folder
@@ -35,9 +39,9 @@ import java.util.UUID
  */
 class LauncherViewModel(app: Application) : AndroidViewModel(app) {
 
-    private val repo = AppRepository(app)
-    private val store = HomeLayoutStore(app)
     private val prefs = UserPrefs(app)
+    private val repo = AppRepository(app, prefs)
+    private val store = HomeLayoutStore(app)
     private val collator = Collator.getInstance(Locale.getDefault())
 
     /** Apps tal como vienen del sistema (sin nombres ni categorías personalizadas). */
@@ -93,7 +97,24 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         private set
     private var lastWeatherFetch = 0L
 
-    private val unregisterChanges = repo.registerChanges { refreshApps() }
+    // Si se instala/actualiza algo (también un pack de íconos), se vuelve a leer todo
+    private val unregisterChanges = repo.registerChanges {
+        IconPackManager.clearCache()
+        refreshApps()
+    }
+
+    /** Para saber si cambió algo de los íconos (pack, temáticos, colores, elegidos a mano). */
+    private var iconSignature = iconSignatureNow()
+
+    private fun iconSignatureNow(): String {
+        val app = getApplication<Application>()
+        return listOf(
+            prefs.iconPack.orEmpty(),
+            prefs.themedIcons.toString(),
+            if (prefs.themedIcons) ThemedIcons.signature(app) else "",
+            prefs.iconOverrides().hashCode().toString(),
+        ).joinToString("|")
+    }
 
     init {
         // Carga el escritorio y lo ajusta a la grilla elegida (también mueve
@@ -117,6 +138,12 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         drawerColumns = prefs.drawerColumns
         applyGridIfChanged()
         applyCustomizations()
+        // Cambiaste el pack, los temáticos o el fondo → volver a pintar los íconos
+        val sig = iconSignatureNow()
+        if (sig != iconSignature) {
+            iconSignature = sig
+            refreshApps()
+        }
         addSettingsIconOnce()   // por si lo pediste de nuevo desde Ajustes de Nono
         refreshWorkState()
         refreshWeather(force = false)
@@ -444,6 +471,36 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         val clean = newLabel?.trim()?.takeIf { it.isNotEmpty() && it != app.originalLabel }
         prefs.setCustomLabel(app.key, clean)
         applyCustomizations()
+    }
+
+    // ---------- Íconos ----------
+
+    /** Ícono de un pack. */
+    fun setIconFromPack(app: AppInfo, pack: String, name: String) =
+        setIconOverride(app, "pack:$pack|$name")
+
+    /** Ícono original de la app (aunque haya pack general o temáticos). */
+    fun setIconOriginal(app: AppInfo) = setIconOverride(app, ORIGINAL_ICON)
+
+    /** Vuelve a lo automático (pack general / temáticos / original). */
+    fun resetIcon(app: AppInfo) = setIconOverride(app, null)
+
+    fun hasCustomIcon(app: AppInfo) = app.key in prefs.iconOverrides()
+
+    fun setIconFromGallery(app: AppInfo, uri: android.net.Uri) {
+        viewModelScope.launch {
+            val path = CustomIcons.saveFromGallery(getApplication(), uri, app.key)
+            if (path == null) toast("No se pudo usar esa imagen") else setIconOverride(app, "file:$path")
+        }
+    }
+
+    private fun setIconOverride(app: AppInfo, value: String?) {
+        // Si había una imagen de galería, se borra el archivo viejo
+        prefs.iconOverrides()[app.key]?.takeIf { it.startsWith("file:") && it != value }
+            ?.let { CustomIcons.delete(it.removePrefix("file:")) }
+        prefs.setIconOverride(app.key, value)
+        iconSignature = iconSignatureNow()
+        refreshApps()
     }
 
     /** Cambia la categoría. null = automática. */

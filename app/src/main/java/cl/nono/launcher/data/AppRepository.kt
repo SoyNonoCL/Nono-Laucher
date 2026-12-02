@@ -14,7 +14,14 @@ import android.os.Process
 import android.os.UserHandle
 import android.os.UserManager
 import android.provider.MediaStore
+import android.content.pm.LauncherActivityInfo
+import android.graphics.drawable.Drawable
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.core.graphics.drawable.toDrawable
+import cl.nono.launcher.icons.CustomIcons
+import cl.nono.launcher.icons.IconPackManager
+import cl.nono.launcher.icons.ThemedIcons
 import androidx.core.content.ContextCompat
 import androidx.core.graphics.drawable.toBitmap
 import kotlinx.coroutines.Dispatchers
@@ -24,7 +31,7 @@ import kotlinx.coroutines.withContext
  * Todo lo que tiene que ver con las apps instaladas (perfil personal y de trabajo):
  * listarlas, abrirlas, ver su info, desinstalarlas y enterarse de cambios.
  */
-class AppRepository(private val context: Context) {
+class AppRepository(private val context: Context, private val prefs: UserPrefs) {
 
     private val launcherApps = context.getSystemService(LauncherApps::class.java)
     private val userManager = context.getSystemService(UserManager::class.java)
@@ -50,6 +57,9 @@ class AppRepository(private val context: Context) {
 
     /** Lee todas las apps con ícono de todos los perfiles. */
     suspend fun loadApps(): List<AppInfo> = withContext(Dispatchers.IO) {
+        val overrides = prefs.iconOverrides()
+        val pack = prefs.iconPack
+        val themed = prefs.themedIcons && ThemedIcons.supported
         val profiles = runCatching { launcherApps.profiles }.getOrDefault(listOf(me))
         profiles.flatMap { user ->
             val isWork = user != me
@@ -60,22 +70,67 @@ class AppRepository(private val context: Context) {
                     val label = info.label.toString()
                     val component = info.componentName.flattenToString()
                     val category = AppCategories.classify(info.componentName.packageName, label, info.applicationInfo)
+                    // Las apps personales mantienen la key de siempre (compatibilidad)
+                    val key = if (isWork) "$component#$serial" else component
                     AppInfo(
-                        // Las apps personales mantienen la key de siempre (compatibilidad)
-                        key = if (isWork) "$component#$serial" else component,
+                        key = key,
                         label = label,
                         originalLabel = label,
                         packageName = info.componentName.packageName,
                         component = info.componentName,
                         user = user,
-                        // getBadgedIcon agrega el maletín de trabajo cuando corresponde
-                        icon = info.getBadgedIcon(0).toBitmap(iconSizePx, iconSizePx).asImageBitmap(),
+                        icon = resolveIcon(info, user, overrides[key], pack, themed),
                         isWork = isWork,
                         category = category,
                         autoCategory = category,
                     )
                 }
         }
+    }
+
+    /**
+     * Qué ícono mostrar, en este orden:
+     * 1. El que elegiste a mano (pack o galería), o "original"
+     * 2. El del pack de íconos general, si tiene uno para esta app
+     * 3. El ícono temático (Material You), si está activado y la app lo trae
+     * 4. El original
+     * Las apps de trabajo siempre llevan el maletín.
+     */
+    private fun resolveIcon(
+        info: LauncherActivityInfo,
+        user: UserHandle,
+        override: String?,
+        pack: String?,
+        themed: Boolean,
+    ): ImageBitmap {
+        val pm = context.packageManager
+        fun badged(d: Drawable): ImageBitmap =
+            pm.getUserBadgedIcon(d, user).toBitmap(iconSizePx, iconSizePx).asImageBitmap()
+
+        runCatching {
+            if (override != ORIGINAL_ICON) {
+                val custom: Drawable? = when {
+                    override?.startsWith("pack:") == true -> {
+                        val (p, name) = override.removePrefix("pack:").split('|', limit = 2).let { it[0] to it.getOrElse(1) { "" } }
+                        IconPackManager.loadDrawable(context, p, name)
+                    }
+                    override?.startsWith("file:") == true ->
+                        CustomIcons.load(override.removePrefix("file:"))?.toDrawable(context.resources)
+                    else -> null
+                } ?: pack?.let { p ->
+                    IconPackManager.iconNameFor(context, p, info.componentName)
+                        ?.let { IconPackManager.loadDrawable(context, p, it) }
+                }
+                if (custom != null) return badged(custom)
+
+                if (themed) {
+                    ThemedIcons.render(context, info.getIcon(0), iconSizePx)
+                        ?.let { return badged(it.toDrawable(context.resources)) }
+                }
+            }
+        }
+        // getBadgedIcon agrega el maletín de trabajo cuando corresponde
+        return info.getBadgedIcon(0).toBitmap(iconSizePx, iconSizePx).asImageBitmap()
     }
 
     fun launch(app: AppInfo) {
@@ -142,3 +197,6 @@ class AppRepository(private val context: Context) {
         }
     }
 }
+
+/** Valor guardado cuando quieres el ícono original aunque haya pack o temáticos. */
+const val ORIGINAL_ICON = "original"
