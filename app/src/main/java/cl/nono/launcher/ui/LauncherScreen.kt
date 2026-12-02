@@ -60,7 +60,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -69,6 +71,16 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
 import cl.nono.launcher.LauncherIntents
+import cl.nono.launcher.MainActivity
+import cl.nono.launcher.widgets.NonoWidgetHostView
+import cl.nono.launcher.widgets.WidgetHub
+import cl.nono.launcher.widgets.WidgetItem
+import android.appwidget.AppWidgetProviderInfo
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.geometry.Offset
+import kotlinx.coroutines.launch
 import cl.nono.launcher.badges.Badges
 import cl.nono.launcher.LauncherViewModel
 import cl.nono.launcher.data.AppInfo
@@ -110,11 +122,117 @@ fun LauncherScreen(viewModel: LauncherViewModel, homePresses: Int) {
     val badgeCounts by Badges.counts.collectAsState()
     var screenWidth by remember { mutableIntStateOf(0) }
 
+    // ----- Widgets -----
+    val scope = rememberCoroutineScope()
+    val activity = context as? MainActivity
+    var pickerOpen by rememberSaveable { mutableStateOf(false) }
+    var pickerHidden by remember { mutableStateOf(false) }
+    var widgetDrag by remember { mutableStateOf<WidgetDrag?>(null) }
+    var editingWidget by remember { mutableStateOf<Int?>(null) }
+    val metrics = remember { GridMetrics() }
+
+    fun toast(msg: String) = android.widget.Toast.makeText(context, msg, android.widget.Toast.LENGTH_SHORT).show()
+
+    fun span(info: AppWidgetProviderInfo) =
+        WidgetHub.defaultSpan(info, metrics.cellW, metrics.cellH, grid.columns, grid.rows)
+
+    fun snap(d: WidgetDrag): WidgetPreview? {
+        if (metrics.cellW <= 0f || metrics.cellH <= 0f) return null
+        val col = ((d.pointer.x - d.grab.x - metrics.origin.x) / metrics.cellW).roundToInt()
+            .coerceIn(0, (grid.columns - d.spanX).coerceAtLeast(0))
+        val row = ((d.pointer.y - d.grab.y - metrics.origin.y) / metrics.cellH).roundToInt()
+            .coerceIn(0, (grid.rows - d.spanY).coerceAtLeast(0))
+        val page = pagerState.currentPage
+        return WidgetPreview(page, col, row, d.spanX, d.spanY, viewModel.canPlaceWidget(page, col, row, d.spanX, d.spanY, d.widgetId))
+    }
+
+    // Agregar: pedir permiso (si hace falta) → configurar (si el widget lo pide) → poner
+    var pendingAdd by remember { mutableStateOf<Pair<Int, WidgetPreview>?>(null) }
+    fun place(p: Pair<Int, WidgetPreview>) {
+        val (id, at) = p
+        viewModel.addWidget(WidgetItem(id, at.page, at.col, at.row, at.spanX, at.spanY))
+        pendingAdd = null
+    }
+    fun configureOrPlace(p: Pair<Int, WidgetPreview>) {
+        if (activity != null && WidgetHub.needsConfigure(context, p.first)) {
+            activity.onWidgetConfigured = { ok ->
+                if (ok) place(p) else { WidgetHub.delete(context, p.first); pendingAdd = null }
+            }
+            if (!WidgetHub.startConfigure(activity, p.first, WidgetHub.REQUEST_CONFIGURE)) {
+                activity.onWidgetConfigured = null
+                place(p)
+            }
+        } else {
+            place(p)
+        }
+    }
+    val bindLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
+        val p = pendingAdd ?: return@rememberLauncherForActivityResult
+        if (res.resultCode == Activity.RESULT_OK) configureOrPlace(p)
+        else { WidgetHub.delete(context, p.first); pendingAdd = null }
+    }
+    fun startAdd(info: AppWidgetProviderInfo, at: WidgetPreview) {
+        val id = WidgetHub.allocate(context)
+        val p = id to at
+        pendingAdd = p
+        if (WidgetHub.bindIfAllowed(context, id, info)) configureOrPlace(p)
+        else runCatching { bindLauncher.launch(WidgetHub.bindIntent(id, info)) }.onFailure {
+            WidgetHub.delete(context, id); pendingAdd = null; toast("No se pudo agregar el widget")
+        }
+    }
+    fun tapAddWidget(info: AppWidgetProviderInfo) {
+        val (sx, sy) = span(info)
+        val spot = viewModel.freeWidgetSpot(sx, sy, pagerState.currentPage)
+        if (spot == null) { toast("No hay espacio para ese widget"); return }
+        pickerOpen = false
+        startAdd(info, WidgetPreview(spot.page, spot.col, spot.row, sx, sy, true))
+        scope.launch { pagerState.animateScrollToPage(spot.page) }
+    }
+    fun endWidgetDrag(cancelled: Boolean) {
+        val d = widgetDrag ?: return
+        val at = if (cancelled) null else snap(d)
+        widgetDrag = null
+        if (pickerHidden) { pickerHidden = false; pickerOpen = false }
+        when {
+            at == null -> Unit
+            !at.valid -> toast("No cabe ahí")
+            d.widgetId != null -> viewModel.moveWidget(d.widgetId, at.page, at.col, at.row)
+            d.info != null -> startAdd(d.info, at)
+        }
+    }
+
+    // Arrastrando un widget al borde: pasa a la pantalla de al lado
+    LaunchedEffect(widgetDrag != null) {
+        val edge = with(density) { 40.dp.toPx() }
+        var waited = 0L
+        while (widgetDrag != null) {
+            delay(100)
+            val x = widgetDrag?.pointer?.x ?: break
+            val dir = when {
+                x < edge -> -1
+                screenWidth > 0 && x > screenWidth - edge -> 1
+                else -> 0
+            }
+            if (dir == 0) waited = 0 else {
+                waited += 100
+                if (waited >= 500) {
+                    val target = (pagerState.currentPage + dir).coerceIn(0, pagerState.pageCount - 1)
+                    if (target != pagerState.currentPage) pagerState.animateScrollToPage(target)
+                    waited = -300
+                }
+            }
+        }
+    }
+
     // ----- Arrastrar y soltar -----
     val drag = remember { DragController() }
     drag.onDrop = { key, source, target -> viewModel.drop(key, source, target) }
     /** true mientras arrastras algo que salió del cajón o de una carpeta (se esconden). */
     var overlaysHidden by remember { mutableStateOf(false) }
+
+    LaunchedEffect(drag.isDragging, drawerOpen, pickerOpen) {
+        if (drag.isDragging || drawerOpen || pickerOpen) editingWidget = null
+    }
 
     // Al soltar, se cierran el cajón/carpeta que estaban escondidos
     LaunchedEffect(drag.isDragging) {
@@ -159,7 +277,7 @@ fun LauncherScreen(viewModel: LauncherViewModel, homePresses: Int) {
     // Íconos de la barra de estado: blancos sobre el fondo; oscuros en el cajón si el tema es claro
     val view = LocalView.current
     val darkTheme = isSystemInDarkTheme()
-    val drawerVisible = drawerOpen && !overlaysHidden
+    val drawerVisible = (drawerOpen && !overlaysHidden) || (pickerOpen && !pickerHidden)
     SideEffect {
         val window = (view.context as? Activity)?.window ?: return@SideEffect
         WindowCompat.getInsetsController(window, view).apply {
@@ -191,6 +309,8 @@ fun LauncherScreen(viewModel: LauncherViewModel, homePresses: Int) {
     // Botón "Inicio": cierra lo abierto o vuelve a la primera pantalla
     LaunchedEffect(homePresses) {
         if (homePresses > 0) {
+            editingWidget = null
+            pickerOpen = false
             if (drawerOpen || openFolderId != null || openDrawerFolderId != null) closeAll()
             else pagerState.animateScrollToPage(0)
         }
@@ -199,6 +319,8 @@ fun LauncherScreen(viewModel: LauncherViewModel, homePresses: Int) {
     // Botón "Atrás": cierra carpeta/cajón; nunca cierra el launcher
     BackHandler {
         when {
+            editingWidget != null -> editingWidget = null
+            pickerOpen -> pickerOpen = false
             openFolderId != null -> openFolderId = null
             openDrawerFolderId != null -> openDrawerFolderId = null
             else -> closeAll()
@@ -212,6 +334,7 @@ fun LauncherScreen(viewModel: LauncherViewModel, homePresses: Int) {
     val uninstall = { app: AppInfo -> MenuAction("Desinstalar", Icons.Default.Delete) { viewModel.uninstall(app) } }
     val emptyMenu = remember {
         listOf(
+            MenuAction("Widgets", Icons.Default.Add) { pickerOpen = true },
             MenuAction("Fondo de pantalla", Icons.Default.Star) { LauncherIntents.wallpaper(context) },
             MenuAction("Ajustes de Nono", Icons.Default.Settings) { LauncherIntents.nonoSettings(context) },
         )
@@ -261,6 +384,60 @@ fun LauncherScreen(viewModel: LauncherViewModel, homePresses: Int) {
             onOpenDrawer = { drawerOpen = true },
             onSearch = { LauncherIntents.search(context) },
             onVoiceSearch = { LauncherIntents.voiceSearch(context) },
+            widgets = viewModel.widgets,
+            widgetContent = { item, modifier, w, h ->
+                WidgetBox(
+                    item = item,
+                    dimmed = widgetDrag?.widgetId == item.id,
+                    width = w,
+                    height = h,
+                    modifier = modifier,
+                    listener = { topLeft ->
+                        object : NonoWidgetHostView.Listener {
+                            override fun onLongPress() { editingWidget = null }
+                            override fun onLongPressRelease() { editingWidget = item.id }
+                            override fun onDragStart(rawX: Float, rawY: Float) {
+                                editingWidget = null
+                                val start = Offset(rawX, rawY)
+                                widgetDrag = WidgetDrag(item.id, null, item.spanX, item.spanY, start - topLeft(), start)
+                            }
+                            override fun onDragMove(rawX: Float, rawY: Float) {
+                                widgetDrag?.pointer = Offset(rawX, rawY)
+                            }
+                            override fun onDragEnd(cancelled: Boolean) = endWidgetDrag(cancelled)
+                            override fun onPageDrag(dx: Float) { pagerState.dispatchRawDelta(-dx) }
+                            override fun onPageDragEnd(velocityX: Float) {
+                                val pos = pagerState.currentPage + pagerState.currentPageOffsetFraction
+                                val target = when {
+                                    velocityX < -800f -> kotlin.math.ceil(pos).toInt()
+                                    velocityX > 800f -> kotlin.math.floor(pos).toInt()
+                                    else -> pos.roundToInt()
+                                }.coerceIn(0, pagerState.pageCount - 1)
+                                scope.launch { pagerState.animateScrollToPage(target) }
+                            }
+                        }
+                    },
+                )
+            },
+            widgetPreview = widgetDrag?.let { snap(it) },
+            editingWidget = editingWidget,
+            editOverlay = { item, cellW, cellH ->
+                WidgetEditOverlay(
+                    item = item,
+                    cellW = cellW,
+                    cellH = cellH,
+                    columns = grid.columns,
+                    rows = grid.rows,
+                    limits = remember(item.id, metrics.cellW) { WidgetHub.limits(context, item.id, metrics.cellW, metrics.cellH) },
+                    canReconfigure = remember(item.id) { WidgetHub.canReconfigure(context, item.id) },
+                    onResize = { c, r, sx, sy -> viewModel.resizeWidget(item.id, c, r, sx, sy) },
+                    onRemove = { editingWidget = null; viewModel.removeWidget(item.id) },
+                    onReconfigure = { activity?.let { WidgetHub.startConfigure(it, item.id, WidgetHub.REQUEST_RECONFIGURE) } },
+                    onDone = { editingWidget = null },
+                )
+            },
+            onGridMeasured = { origin, w, h -> metrics.origin = origin; metrics.cellW = w; metrics.cellH = h },
+            onEmptyTap = { editingWidget = null },
         )
 
         // ----- Cajón de apps -----
@@ -375,6 +552,47 @@ fun LauncherScreen(viewModel: LauncherViewModel, homePresses: Int) {
                         overlaysHidden = true
                     },
                     modifier = Modifier.graphicsLayer { alpha = if (overlaysHidden) 0f else 1f },
+                )
+            }
+        }
+
+        // ----- Lista de widgets -----
+        AnimatedVisibility(
+            visible = pickerOpen,
+            enter = slideInVertically(initialOffsetY = { it / 4 }) + fadeIn(),
+            exit = slideOutVertically(targetOffsetY = { it / 4 }) + fadeOut(),
+        ) {
+            WidgetPicker(
+                spanLabel = { info -> span(info).let { (x, y) -> "$x × $y" } },
+                onTapAdd = ::tapAddWidget,
+                onDragStart = { info, pos ->
+                    val (sx, sy) = span(info)
+                    pickerHidden = true
+                    widgetDrag = WidgetDrag(null, info, sx, sy, Offset(sx * metrics.cellW / 2, sy * metrics.cellH / 2), pos)
+                },
+                onDrag = { delta -> widgetDrag?.let { it.pointer = it.pointer + delta } },
+                onDragEnd = ::endWidgetDrag,
+                onClose = { pickerOpen = false },
+                modifier = Modifier.graphicsLayer { alpha = if (pickerHidden) 0f else 1f },
+            )
+        }
+
+        // ----- Widget que estás arrastrando (bajo el dedo) -----
+        widgetDrag?.let { d ->
+            val w = with(density) { (d.spanX * metrics.cellW).toDp() }
+            val h = with(density) { (d.spanY * metrics.cellH).toDp() }
+            Box(
+                Modifier
+                    .offset { IntOffset((d.pointer.x - d.grab.x).roundToInt(), (d.pointer.y - d.grab.y).roundToInt()) }
+                    .size(w, h)
+                    .padding(4.dp)
+                    .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f), RoundedCornerShape(20.dp)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    d.info?.loadLabel(context.packageManager) ?: "Mover widget",
+                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                    style = MaterialTheme.typography.labelLarge,
                 )
             }
         }
@@ -514,4 +732,55 @@ private fun DropZoneChip(text: String, icon: ImageVector, target: DropTarget, dr
         Spacer(Modifier.width(6.dp))
         Text(text, color = fg, style = MaterialTheme.typography.labelLarge)
     }
+}
+
+/** Un widget que estás arrastrando (de la lista o uno que ya estaba puesto). */
+class WidgetDrag(
+    val widgetId: Int?,
+    val info: AppWidgetProviderInfo?,
+    val spanX: Int,
+    val spanY: Int,
+    /** Dónde lo agarraste, medido desde su esquina superior izquierda. */
+    val grab: Offset,
+    start: Offset,
+) {
+    var pointer by mutableStateOf(start)
+}
+
+/** Posición y tamaño de las casillas de la pantalla actual (en píxeles). */
+class GridMetrics {
+    var origin = Offset.Zero
+    var cellW = 0f
+    var cellH = 0f
+}
+
+private class TopLeft { var value = Offset.Zero }
+
+/** Muestra el widget de Android dentro de Compose. */
+@Composable
+private fun WidgetBox(
+    item: WidgetItem,
+    dimmed: Boolean,
+    width: androidx.compose.ui.unit.Dp,
+    height: androidx.compose.ui.unit.Dp,
+    modifier: Modifier,
+    listener: (topLeft: () -> Offset) -> NonoWidgetHostView.Listener,
+) {
+    val topLeft = remember(item.id) { TopLeft() }
+    androidx.compose.runtime.key(item.id) {
+        androidx.compose.ui.viewinterop.AndroidView(
+            factory = { ctx ->
+                WidgetHub.view(ctx, item.id) ?: android.widget.TextView(ctx).apply {
+                    text = "Widget no disponible"
+                    gravity = android.view.Gravity.CENTER
+                    setTextColor(android.graphics.Color.WHITE)
+                }
+            },
+            update = { v -> (v as? NonoWidgetHostView)?.listener = listener { topLeft.value } },
+            modifier = modifier
+                .onGloballyPositioned { topLeft.value = it.positionInRoot() }
+                .graphicsLayer { alpha = if (dimmed) 0.35f else 1f },
+        )
+    }
+    LaunchedEffect(item.id, width, height) { WidgetHub.updateSize(item.id, width.value, height.value) }
 }

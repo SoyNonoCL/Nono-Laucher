@@ -16,11 +16,10 @@ Launcher para Android estilo Pixel, hecho desde cero con Kotlin + Jetpack Compos
 - **Apariencia** aparte para escritorio y cajón: tamaño de íconos y texto, nombres, sombra, 1 o 2 líneas
 - **Perfil de trabajo**: pestañas Personal/Trabajo, pausar apps de trabajo, búsqueda en ambos perfiles
 - **Cambiar íconos** (etapa C): app por app desde el menú (pack con buscador, galería u original), pack general e íconos temáticos Material You
+- **Widgets** (etapa D): lista por app con vista previa, arrastrar a donde quieras, mover, cambiar tamaño con bordes, configurar
 - **Globitos de notificaciones** con número
 - **Cajón organizado**: filtros por categoría automáticos (editables) y carpetas propias
 
-## Próximas etapas
-- **D:** widgets
 
 ## Cómo se publica una versión
 Cada vez que se sube un cambio a `main`, GitHub Actions:
@@ -43,6 +42,9 @@ Cada vez que se sube un cambio a `main`, GitHub Actions:
 | `data/` | Apps instaladas, distribución del escritorio, preferencias |
 | `ui/` | Escritorio, cajón, carpetas, íconos, "De un vistazo", diálogo de nombre |
 | `ui/drag/` | Arrastrar y soltar |
+| `widgets/` | Host de widgets, gestos y espacio en la grilla |
+| `icons/` | Packs de íconos, galería y temáticos |
+| `badges/` | Globitos de notificaciones |
 | `update/` | Buscar, descargar e instalar actualizaciones |
 | `weather/` | Clima con Open-Meteo |
 | `settings/` | Pantalla "Ajustes de Nono" |

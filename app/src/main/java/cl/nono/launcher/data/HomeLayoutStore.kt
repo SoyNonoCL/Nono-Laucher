@@ -1,6 +1,7 @@
 package cl.nono.launcher.data
 
 import android.content.Context
+import cl.nono.launcher.widgets.WidgetItem
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -76,7 +77,27 @@ class HomeLayoutStore(context: Context) {
         prefs.edit().putString(if (drawer) KEY_DRAWER_FOLDERS else KEY_FOLDERS, obj.toString()).apply()
     }
 
+    fun loadWidgets(): List<WidgetItem> {
+        val raw = prefs.getString(KEY_WIDGETS, null) ?: return emptyList()
+        return runCatching {
+            val arr = JSONArray(raw)
+            (0 until arr.length()).map { i ->
+                val o = arr.getJSONObject(i)
+                WidgetItem(o.getInt("id"), o.getInt("page"), o.getInt("col"), o.getInt("row"), o.getInt("sx"), o.getInt("sy"))
+            }
+        }.getOrDefault(emptyList())
+    }
+
+    fun saveWidgets(widgets: List<WidgetItem>) {
+        val arr = JSONArray(widgets.map {
+            JSONObject().put("id", it.id).put("page", it.page).put("col", it.col)
+                .put("row", it.row).put("sx", it.spanX).put("sy", it.spanY)
+        })
+        prefs.edit().putString(KEY_WIDGETS, arr.toString()).apply()
+    }
+
     private companion object {
+        const val KEY_WIDGETS = "widgets"
         const val KEY_INIT = "initialized"
         const val KEY_PAGES = "pages"
         const val KEY_DOCK = "dock"

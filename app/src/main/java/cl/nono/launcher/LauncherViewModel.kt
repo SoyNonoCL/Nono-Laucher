@@ -15,6 +15,9 @@ import cl.nono.launcher.data.ORIGINAL_ICON
 import cl.nono.launcher.icons.CustomIcons
 import cl.nono.launcher.icons.IconPackManager
 import cl.nono.launcher.icons.ThemedIcons
+import cl.nono.launcher.widgets.WidgetHub
+import cl.nono.launcher.widgets.WidgetItem
+import cl.nono.launcher.widgets.WidgetSpace
 import cl.nono.launcher.data.DragSource
 import cl.nono.launcher.data.DropTarget
 import cl.nono.launcher.data.Folder
@@ -74,6 +77,10 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
     var folders by mutableStateOf(store.loadFolders())
         private set
 
+    /** Widgets del escritorio. */
+    var widgets by mutableStateOf(store.loadWidgets())
+        private set
+
     /** Carpetas del cajón: id → carpeta. */
     var drawerFolders by mutableStateOf(store.loadFolders(drawer = true))
         private set
@@ -125,6 +132,7 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         dock = d
         store.savePages(p, grid.columns, grid.rows)
         store.saveDock(d)
+        fitWidgets()
         refreshApps()
     }
 
@@ -167,6 +175,7 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         dock = d
         store.savePages(p, spec.columns, spec.rows)
         store.saveDock(d)
+        fitWidgets()
     }
 
     fun refreshApps() {
@@ -185,6 +194,7 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
             }
             addSettingsIconOnce()
             removeUninstalled()
+            removeDeadWidgets()
         }
     }
 
@@ -298,6 +308,7 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
             is DropTarget.ToSlot -> edit {
                 val slot = target.slot
                 if (slot is Slot.Home && grid.isReserved(slot.page, slot.index)) return@edit
+                if (slot is Slot.Home && isCovered(slot.page, slot.index)) return@edit
                 if (source is DragSource.FromSlot && source.slot == slot) return@edit
                 val existing = this[slot]
 
@@ -349,6 +360,93 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
     fun renameFolder(folderId: String, name: String) = edit {
         val folder = f[folderId] ?: return@edit
         f[folderId] = folder.copy(name = name)
+    }
+
+    // =====================================================================
+    //  Widgets
+    // =====================================================================
+
+    private fun isCovered(page: Int, index: Int) = widgets.any { it.covers(page, index, grid.columns) }
+
+    private fun saveWidgets(list: List<WidgetItem>) {
+        widgets = list
+        store.saveWidgets(list)
+    }
+
+    /** ¿Cabe un widget de ese tamaño ahí? */
+    fun canPlaceWidget(page: Int, col: Int, row: Int, spanX: Int, spanY: Int, ignoreId: Int? = null) =
+        WidgetSpace.isFree(grid, pages, widgets, WidgetItem(-1, page, col, row, spanX, spanY), ignoreId)
+
+    /** Pone un widget nuevo. Si ahí no cabe, busca otro lugar. false = no hay espacio. */
+    fun addWidget(item: WidgetItem): Boolean {
+        val spot = if (WidgetSpace.isFree(grid, pages, widgets, item)) item
+        else WidgetSpace.findFree(grid, pages, widgets, item.spanX, item.spanY, item.page)?.copy(id = item.id)
+        if (spot == null) {
+            WidgetHub.delete(getApplication(), item.id)
+            toast("No hay espacio para ese widget. Haz espacio o achica la grilla")
+            return false
+        }
+        saveWidgets(widgets + spot)
+        if (spot.page != item.page) toast("Se agregó en la pantalla ${spot.page + 1}")
+        return true
+    }
+
+    /** Primer lugar libre para un widget (para agregarlo con un toque). */
+    fun freeWidgetSpot(spanX: Int, spanY: Int, preferPage: Int): WidgetItem? =
+        WidgetSpace.findFree(grid, pages, widgets, spanX, spanY, preferPage)
+
+    fun moveWidget(id: Int, page: Int, col: Int, row: Int): Boolean {
+        val w = widgets.firstOrNull { it.id == id } ?: return false
+        val moved = w.copy(page = page, col = col, row = row)
+        if (!WidgetSpace.isFree(grid, pages, widgets, moved, ignoreId = id)) return false
+        saveWidgets(widgets.map { if (it.id == id) moved else it })
+        return true
+    }
+
+    fun resizeWidget(id: Int, col: Int, row: Int, spanX: Int, spanY: Int): Boolean {
+        val w = widgets.firstOrNull { it.id == id } ?: return false
+        val resized = w.copy(col = col, row = row, spanX = spanX, spanY = spanY)
+        if (!WidgetSpace.isFree(grid, pages, widgets, resized, ignoreId = id)) {
+            toast("No cabe: hay íconos u otro widget en el camino")
+            return false
+        }
+        saveWidgets(widgets.map { if (it.id == id) resized else it })
+        return true
+    }
+
+    fun removeWidget(id: Int) {
+        WidgetHub.delete(getApplication(), id)
+        saveWidgets(widgets.filter { it.id != id })
+    }
+
+    /** Si desinstalaste la app de un widget, se quita. */
+    private fun removeDeadWidgets() {
+        val dead = widgets.filter { WidgetHub.info(getApplication(), it.id) == null }
+        if (dead.isEmpty()) return
+        dead.forEach { WidgetHub.delete(getApplication(), it.id) }
+        saveWidgets(widgets - dead.toSet())
+    }
+
+    /** Después de cambiar la grilla: acomoda los widgets y saca íconos que quedaron debajo. */
+    private fun fitWidgets() {
+        if (widgets.isEmpty()) return
+        val (placed, dropped) = WidgetSpace.fit(grid, widgets)
+        dropped.forEach { WidgetHub.delete(getApplication(), it.id) }
+        if (dropped.isNotEmpty()) toast("Un widget no cupo en la grilla nueva y se quitó")
+        if (placed != widgets) saveWidgets(placed)
+        edit {
+            val under = mutableListOf<String>()
+            for (w in widgets) for (i in w.cells(grid.columns)) {
+                p.getOrNull(w.page)?.getOrNull(i)?.let { under += it; p[w.page][i] = null }
+            }
+            for (key in under) {
+                val spot = p.withIndex().firstNotNullOfOrNull { (pg, cells) ->
+                    cells.indices.firstOrNull { cells[it] == null && !grid.isReserved(pg, it) && !isCovered(pg, it) }?.let { pg to it }
+                }
+                if (spot != null) p[spot.first][spot.second] = key
+                else d.indexOfFirst { it == null }.takeIf { it >= 0 }?.let { d[it] = key }
+            }
+        }
     }
 
     // =====================================================================
@@ -439,7 +537,7 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun findFreeCell(grid: List<List<String?>>): Pair<Int, Int>? {
         for ((p, page) in grid.withIndex()) {
-            val idx = page.indices.firstOrNull { page[it] == null && !this.grid.isReserved(p, it) }
+            val idx = page.indices.firstOrNull { page[it] == null && !this.grid.isReserved(p, it) && !isCovered(p, it) }
             if (idx != null) return p to idx
         }
         return null

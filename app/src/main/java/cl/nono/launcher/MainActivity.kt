@@ -12,6 +12,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.setValue
 import cl.nono.launcher.ui.LauncherScreen
+import cl.nono.launcher.widgets.WidgetHub
 import cl.nono.launcher.ui.theme.NonoTheme
 
 /** Pantalla principal: es la que Android muestra al apretar "Inicio". */
@@ -34,6 +35,34 @@ class MainActivity : ComponentActivity() {
             NonoTheme {
                 LauncherScreen(viewModel = viewModel, homePresses = homePresses)
             }
+        }
+    }
+
+    /** Se llama cuando termina la configuración de un widget nuevo (true = aceptó). */
+    var onWidgetConfigured: ((Boolean) -> Unit)? = null
+
+    override fun onStart() {
+        super.onStart()
+        WidgetHub.startListening(this)   // para que los widgets se actualicen
+    }
+
+    override fun onStop() {
+        super.onStop()
+        WidgetHub.stopListening(this)
+    }
+
+    override fun onDestroy() {
+        super.onDestroy()
+        WidgetHub.clearViews()
+    }
+
+    @Deprecated("Los widgets usan el sistema antiguo de resultados")
+    @Suppress("DEPRECATION")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == WidgetHub.REQUEST_CONFIGURE) {
+            onWidgetConfigured?.invoke(resultCode == RESULT_OK)
+            onWidgetConfigured = null
         }
     }
 

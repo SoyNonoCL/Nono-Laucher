@@ -1,6 +1,15 @@
 package cl.nono.launcher.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.unit.Dp
+import cl.nono.launcher.widgets.WidgetItem
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -70,12 +79,20 @@ fun HomeScreen(
     onOpenDrawer: () -> Unit,
     onSearch: () -> Unit,
     onVoiceSearch: () -> Unit,
+    widgets: List<WidgetItem> = emptyList(),
+    widgetContent: @Composable (item: WidgetItem, modifier: Modifier, width: Dp, height: Dp) -> Unit = { _, _, _, _ -> },
+    widgetPreview: WidgetPreview? = null,
+    editingWidget: Int? = null,
+    editOverlay: @Composable (item: WidgetItem, cellW: Dp, cellH: Dp) -> Unit = { _, _, _ -> },
+    onGridMeasured: (origin: Offset, cellWpx: Float, cellHpx: Float) -> Unit = { _, _, _ -> },
+    onEmptyTap: () -> Unit = {},
 ) {
     val openDrawer by rememberUpdatedState(onOpenDrawer)
+    val measured by rememberUpdatedState(onGridMeasured)
 
     // Todo lo que necesita una casilla para dibujarse
     val cell = @Composable { key: String?, slot: Slot, cellStyle: IconStyle, modifier: Modifier ->
-        SlotCell(key, slot, appsByKey, folders, drag, onTapItem, itemMenu, emptyMenu, cellStyle, modifier)
+        SlotCell(key, slot, appsByKey, folders, drag, onTapItem, itemMenu, emptyMenu, cellStyle, modifier, onEmptyTap)
     }
 
     Column(
@@ -96,24 +113,59 @@ fun HomeScreen(
             beyondViewportPageCount = 1,
             modifier = Modifier.weight(1f).fillMaxWidth(),
         ) { page ->
-            Column(Modifier.fillMaxSize().padding(8.dp)) {
-                for (row in 0 until grid.rows) {
-                    if (grid.isReserved(page, row * grid.columns)) {
-                        glance(Modifier.weight(1f).fillMaxWidth())
-                        continue
-                    }
-                    Row(Modifier.weight(1f).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        for (col in 0 until grid.columns) {
-                            val index = row * grid.columns + col
-                            cell(
-                                pages.getOrNull(page)?.getOrNull(index),
-                                Slot.Home(page, index),
-                                style,
-                                Modifier.weight(1f).fillMaxHeight(),
-                            )
+            // Cada casilla y cada widget se ubica por posición exacta (los widgets ocupan varias)
+            BoxWithConstraints(
+                Modifier
+                    .fillMaxSize()
+                    .padding(8.dp)
+                    .onGloballyPositioned {
+                        if (page == pagerState.currentPage) {
+                            measured(it.positionInRoot(), it.size.width / grid.columns.toFloat(), it.size.height / grid.rows.toFloat())
                         }
-                    }
+                    },
+            ) {
+                val cellW = maxWidth / grid.columns
+                val cellH = maxHeight / grid.rows
+                val pageWidgets = widgets.filter { it.page == page }
+
+                if (page == 0) glance(Modifier.size(maxWidth, cellH))
+
+                for (index in 0 until grid.cellsPerPage) {
+                    if (grid.isReserved(page, index)) continue
+                    if (pageWidgets.any { it.covers(page, index, grid.columns) }) continue
+                    val row = index / grid.columns
+                    val col = index % grid.columns
+                    cell(
+                        pages.getOrNull(page)?.getOrNull(index),
+                        Slot.Home(page, index),
+                        style,
+                        Modifier.offset(cellW * col, cellH * row).size(cellW, cellH),
+                    )
                 }
+
+                pageWidgets.forEach { w ->
+                    widgetContent(
+                        w,
+                        Modifier.offset(cellW * w.col, cellH * w.row).size(cellW * w.spanX, cellH * w.spanY).padding(4.dp),
+                        cellW * w.spanX - 8.dp,
+                        cellH * w.spanY - 8.dp,
+                    )
+                }
+
+                // Dónde caería el widget que estás arrastrando (blanco = cabe, rojo = no cabe)
+                widgetPreview?.takeIf { it.page == page }?.let { p ->
+                    val c = if (p.valid) Color.White else MaterialTheme.colorScheme.error
+                    Box(
+                        Modifier
+                            .offset(cellW * p.col, cellH * p.row)
+                            .size(cellW * p.spanX, cellH * p.spanY)
+                            .padding(4.dp)
+                            .background(c.copy(alpha = 0.18f), RoundedCornerShape(20.dp))
+                            .border(2.dp, c, RoundedCornerShape(20.dp)),
+                    )
+                }
+
+                pageWidgets.firstOrNull { it.id == editingWidget }?.let { editOverlay(it, cellW, cellH) }
             }
         }
 
@@ -133,6 +185,9 @@ fun HomeScreen(
     }
 }
 
+/** Lugar donde caería un widget mientras lo arrastras. */
+data class WidgetPreview(val page: Int, val col: Int, val row: Int, val spanX: Int, val spanY: Int, val valid: Boolean)
+
 /** Una casilla: se puede soltar algo encima, y si tiene algo, se puede tocar/arrastrar. */
 @Composable
 private fun SlotCell(
@@ -146,6 +201,7 @@ private fun SlotCell(
     emptyMenu: List<MenuAction>,
     style: IconStyle,
     modifier: Modifier,
+    onEmptyTap: () -> Unit,
 ) {
     val exists = key != null && when {
         Keys.isSettings(key) -> true
@@ -168,7 +224,7 @@ private fun SlotCell(
                 ItemVisual(key, appsByKey, folders, style)
             }
         } else {
-            EmptyCell(menu = emptyMenu, modifier = Modifier.fillMaxSize())
+            EmptyCell(menu = emptyMenu, modifier = Modifier.fillMaxSize(), onTap = onEmptyTap)
         }
     }
 }

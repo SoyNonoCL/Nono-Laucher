@@ -287,14 +287,14 @@ fun TapMenuItem(
 /** Casilla vacía: mantener presionado abre el menú del escritorio. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun EmptyCell(menu: List<MenuAction>, modifier: Modifier = Modifier) {
+fun EmptyCell(menu: List<MenuAction>, modifier: Modifier = Modifier, onTap: () -> Unit = {}) {
     var menuOpen by remember { mutableStateOf(false) }
     val haptic = LocalHapticFeedback.current
     Box(
         modifier.combinedClickable(
             interactionSource = remember { MutableInteractionSource() },
             indication = null,
-            onClick = {},
+            onClick = onTap,
             onLongClick = {
                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                 menuOpen = true
