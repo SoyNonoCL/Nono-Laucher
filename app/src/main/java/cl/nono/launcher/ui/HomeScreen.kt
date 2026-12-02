@@ -128,7 +128,7 @@ fun HomeScreen(
                 val cellH = maxHeight / grid.rows
                 val pageWidgets = widgets.filter { it.page == page }
 
-                if (page == 0) glance(Modifier.size(maxWidth, cellH))
+                if (page == 0) glance(Modifier.size(maxWidth, cellH * grid.reservedRows))
 
                 for (index in 0 until grid.cellsPerPage) {
                     if (grid.isReserved(page, index)) continue

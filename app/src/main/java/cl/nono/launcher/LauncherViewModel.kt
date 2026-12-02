@@ -99,6 +99,13 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
     var weatherEnabled by mutableStateOf(prefs.weatherEnabled)
         private set
 
+    var glanceStyle by mutableStateOf(prefs.glanceStyle)
+        private set
+    var showClock by mutableStateOf(prefs.showClock)
+        private set
+    var iconShape by mutableStateOf(prefs.iconShape)
+        private set
+
     /** Globitos de notificaciones activados (y con permiso). */
     var badgesOn by mutableStateOf(false)
         private set
@@ -117,6 +124,7 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         val app = getApplication<Application>()
         return listOf(
             prefs.iconPack.orEmpty(),
+            prefs.iconShape.name,
             prefs.themedIcons.toString(),
             if (prefs.themedIcons) ThemedIcons.signature(app) else "",
             prefs.iconOverrides().hashCode().toString(),
@@ -139,6 +147,9 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
     /** Cada vez que vuelves a la pantalla de inicio. */
     fun onResume() {
         weatherEnabled = prefs.weatherEnabled
+        glanceStyle = prefs.glanceStyle
+        showClock = prefs.showClock
+        iconShape = prefs.iconShape
         badgesOn = prefs.badgesEnabled && Badges.hasPermission(getApplication())
         if (badgesOn) Badges.reconnect(getApplication())
         homeAppearance = prefs.appearance(UserPrefs.HOME)

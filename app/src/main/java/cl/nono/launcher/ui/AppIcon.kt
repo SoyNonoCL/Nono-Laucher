@@ -53,6 +53,9 @@ import cl.nono.launcher.data.AppInfo
 import cl.nono.launcher.data.Folder
 import cl.nono.launcher.data.Keys
 
+/** Forma de los íconos (para dibujar carpetas y el ícono de ajustes igual que las apps). */
+val LocalIconShape = staticCompositionLocalOf { cl.nono.launcher.icons.IconShape.SYSTEM }
+
 /** Cantidad de notificaciones por app (vacío si los globitos están apagados). */
 val LocalBadges = staticCompositionLocalOf<Map<String, Int>> { emptyMap() }
 
@@ -201,7 +204,7 @@ fun FolderVisual(folder: Folder, appsByKey: Map<String, AppInfo>, style: IconSty
     ) {
         Box {
         Box(
-            modifier = Modifier.size(style.iconSize).clip(CircleShape).background(bg),
+            modifier = Modifier.size(style.iconSize).clip(LocalIconShape.current.composeShape).background(bg),
             contentAlignment = Alignment.Center,
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -243,7 +246,7 @@ fun SettingsVisual(style: IconStyle) {
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Box(
-            modifier = Modifier.size(style.iconSize).clip(CircleShape).background(colors.primaryContainer),
+            modifier = Modifier.size(style.iconSize).clip(LocalIconShape.current.composeShape).background(colors.primaryContainer),
             contentAlignment = Alignment.Center,
         ) {
             Icon(

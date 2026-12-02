@@ -22,6 +22,9 @@ import androidx.core.graphics.drawable.toDrawable
 import cl.nono.launcher.icons.CustomIcons
 import cl.nono.launcher.icons.IconPackManager
 import cl.nono.launcher.icons.ThemedIcons
+import cl.nono.launcher.icons.IconRenderer
+import cl.nono.launcher.icons.IconShape
+import android.graphics.Bitmap
 import androidx.core.content.ContextCompat
 import androidx.core.graphics.drawable.toBitmap
 import kotlinx.coroutines.Dispatchers
@@ -60,6 +63,7 @@ class AppRepository(private val context: Context, private val prefs: UserPrefs) 
         val overrides = prefs.iconOverrides()
         val pack = prefs.iconPack
         val themed = prefs.themedIcons && ThemedIcons.supported
+        val shape = prefs.iconShape
         val profiles = runCatching { launcherApps.profiles }.getOrDefault(listOf(me))
         profiles.flatMap { user ->
             val isWork = user != me
@@ -79,7 +83,7 @@ class AppRepository(private val context: Context, private val prefs: UserPrefs) 
                         packageName = info.componentName.packageName,
                         component = info.componentName,
                         user = user,
-                        icon = resolveIcon(info, user, overrides[key], pack, themed),
+                        icon = resolveIcon(info, user, overrides[key], pack, themed, shape),
                         isWork = isWork,
                         category = category,
                         autoCategory = category,
@@ -102,6 +106,7 @@ class AppRepository(private val context: Context, private val prefs: UserPrefs) 
         override: String?,
         pack: String?,
         themed: Boolean,
+        shape: IconShape,
     ): ImageBitmap {
         val pm = context.packageManager
         fun badged(d: Drawable): ImageBitmap =
@@ -109,13 +114,20 @@ class AppRepository(private val context: Context, private val prefs: UserPrefs) 
 
         runCatching {
             if (override != ORIGINAL_ICON) {
+                // Imagen de galería: se recorta con la forma elegida
+                if (override?.startsWith("file:") == true) {
+                    CustomIcons.load(override.removePrefix("file:"))?.let { bmp ->
+                        val img = if (shape == IconShape.SYSTEM) bmp
+                        else IconRenderer.mask(Bitmap.createScaledBitmap(bmp, iconSizePx, iconSizePx, true), shape)
+                        return badged(img.toDrawable(context.resources))
+                    }
+                }
+                // Íconos de packs: se respetan tal cual (cada pack trae su propio diseño)
                 val custom: Drawable? = when {
                     override?.startsWith("pack:") == true -> {
                         val (p, name) = override.removePrefix("pack:").split('|', limit = 2).let { it[0] to it.getOrElse(1) { "" } }
                         IconPackManager.loadDrawable(context, p, name)
                     }
-                    override?.startsWith("file:") == true ->
-                        CustomIcons.load(override.removePrefix("file:"))?.toDrawable(context.resources)
                     else -> null
                 } ?: pack?.let { p ->
                     IconPackManager.iconNameFor(context, p, info.componentName)
@@ -124,9 +136,14 @@ class AppRepository(private val context: Context, private val prefs: UserPrefs) 
                 if (custom != null) return badged(custom)
 
                 if (themed) {
-                    ThemedIcons.render(context, info.getIcon(0), iconSizePx)
-                        ?.let { return badged(it.toDrawable(context.resources)) }
+                    ThemedIcons.render(context, info.getIcon(0), iconSizePx)?.let { layers ->
+                        val img = IconRenderer.mask(layers, if (shape == IconShape.SYSTEM) IconShape.CIRCLE else shape)
+                        return badged(img.toDrawable(context.resources))
+                    }
                 }
+            }
+            if (shape != IconShape.SYSTEM) {
+                return badged(IconRenderer.render(info.getIcon(0), shape, iconSizePx).toDrawable(context.resources))
             }
         }
         // getBadgedIcon agrega el maletín de trabajo cuando corresponde

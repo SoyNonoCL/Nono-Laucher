@@ -23,9 +23,25 @@ data class GridSpec(
     val rows: Int = 5,
     val pages: Int = 3,
     val dockSize: Int = 5,
+    /** Filas que ocupa "De un vistazo" en la pantalla 1 (1 o 2). */
+    val glanceRows: Int = 1,
 ) {
     val cellsPerPage: Int get() = columns * rows
-    fun isReserved(page: Int, index: Int): Boolean = page == 0 && index < columns
+    /** Filas de "De un vistazo", sin pasarse del alto de la grilla. */
+    val reservedRows: Int get() = glanceRows.coerceIn(1, (rows - 1).coerceAtLeast(1))
+    fun isReserved(page: Int, index: Int): Boolean = page == 0 && index < columns * reservedRows
+}
+
+/** Diseños del reloj de "De un vistazo". */
+enum class GlanceStyle(val label: String) {
+    PIXEL("Pixel clásico"),
+    CENTERED("Centrado grande"),
+    ANALOG("Analógico"),
+    MINIMAL("Minimalista");
+
+    companion object {
+        fun from(name: String?) = entries.firstOrNull { it.name == name } ?: PIXEL
+    }
 }
 
 /** Cómo se ven los íconos (por separado para escritorio y cajón). */

@@ -11,6 +11,9 @@
 
     <!-- Pantalla de ajustes: fondo normal (Compose la pinta con Material You) -->
     <style name="Theme.Nono.Settings" parent="android:Theme.Material.NoActionBar">
+        <!-- Transparente para que la vista previa muestre tu fondo de pantalla real -->
+        <item name="android:windowShowWallpaper">true</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>
     </style>

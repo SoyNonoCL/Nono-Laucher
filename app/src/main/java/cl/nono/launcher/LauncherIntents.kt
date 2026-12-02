@@ -50,6 +50,13 @@ object LauncherIntents {
         Intent(Intent.ACTION_VIEW, CalendarContract.CONTENT_URI.buildUpon().appendPath("time").build()),
     )
 
+    /** App de reloj / alarmas. */
+    fun clock(context: Context) = start(
+        context,
+        Intent(android.provider.AlarmClock.ACTION_SHOW_ALARMS),
+        Intent.makeMainSelectorActivity(Intent.ACTION_MAIN, "android.intent.category.APP_CLOCK"),
+    )
+
     fun weather(context: Context) = start(
         context,
         Intent(Intent.ACTION_VIEW, Uri.parse("https://www.google.com/search?q=clima")),

@@ -2,7 +2,9 @@ package cl.nono.launcher.data
 
 import android.content.Context
 import cl.nono.launcher.Appearance
+import cl.nono.launcher.GlanceStyle
 import cl.nono.launcher.GridSpec
+import cl.nono.launcher.icons.IconShape
 
 /** Preferencias del usuario, nombres y categorías personalizadas. */
 class UserPrefs(context: Context) {
@@ -50,11 +52,25 @@ class UserPrefs(context: Context) {
             rows = int("grid_rows", 5),
             pages = int("grid_pages", 3),
             dockSize = int("dock_size", 5),
+            glanceRows = int("glance_rows", 1),
         )
         set(g) {
             put("grid_cols", g.columns); put("grid_rows", g.rows)
             put("grid_pages", g.pages); put("dock_size", g.dockSize)
+            put("glance_rows", g.glanceRows)
         }
+
+    var glanceStyle: GlanceStyle
+        get() = GlanceStyle.from(settings.getString("glance_style", null))
+        set(value) = settings.edit().putString("glance_style", value.name).apply()
+
+    var showClock: Boolean
+        get() = bool("show_clock", true)
+        set(value) = put("show_clock", value)
+
+    var iconShape: IconShape
+        get() = IconShape.from(settings.getString("icon_shape", null))
+        set(value) = settings.edit().putString("icon_shape", value.name).apply()
 
     var drawerColumns: Int
         get() = int("drawer_cols", 5)

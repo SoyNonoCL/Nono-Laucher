@@ -94,11 +94,10 @@ object ThemedIcons {
         val mono = adaptive.monochrome?.constantState?.newDrawable()?.mutate() ?: return null
         val (bg, fg) = colors(context)
 
+        // Fondo cuadrado; la forma (círculo, squircle…) se recorta después
         val out = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(out)
-        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = bg }
-        val r = sizePx / 2f
-        canvas.drawCircle(r, r, r, paint)
+        canvas.drawColor(bg)
         // Las capas adaptativas miden 108dp y se ven solo los 72dp del centro
         val extra = (sizePx * 0.25f).toInt()
         mono.setBounds(-extra, -extra, sizePx + extra, sizePx + extra)

@@ -82,12 +82,12 @@ object WidgetSpace {
         val noIcons = List(spec.pages) { List<String?>(spec.cellsPerPage) { null } }
         for (w in widgets) {
             val page = w.page.coerceIn(0, spec.pages - 1)
-            val maxRows = if (page == 0) spec.rows - 1 else spec.rows
+            val maxRows = if (page == 0) spec.rows - spec.reservedRows else spec.rows
             val sx = w.spanX.coerceIn(1, spec.columns)
             val sy = w.spanY.coerceIn(1, maxRows.coerceAtLeast(1))
             val col = w.col.coerceIn(0, spec.columns - sx)
             var row = w.row.coerceIn(0, spec.rows - sy)
-            if (page == 0 && row == 0) row = 1
+            if (page == 0 && row < spec.reservedRows) row = spec.reservedRows.coerceAtMost(spec.rows - sy)
             val cand = WidgetItem(w.id, page, col, row, sx, sy)
             val ok = isFree(spec, noIcons, placed, cand, ignoreIcons = true)
             val final = if (ok) cand else findFree(spec, noIcons, placed, sx, sy, page, ignoreIcons = true)?.copy(id = w.id)

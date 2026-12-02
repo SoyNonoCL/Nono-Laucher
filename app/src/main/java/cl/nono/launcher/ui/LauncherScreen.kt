@@ -129,6 +129,7 @@ fun LauncherScreen(viewModel: LauncherViewModel, homePresses: Int) {
     var pickerHidden by remember { mutableStateOf(false) }
     var widgetDrag by remember { mutableStateOf<WidgetDrag?>(null) }
     var editingWidget by remember { mutableStateOf<Int?>(null) }
+    var widgetMenuFor by remember { mutableStateOf<Int?>(null) }
     val metrics = remember { GridMetrics() }
 
     fun toast(msg: String) = android.widget.Toast.makeText(context, msg, android.widget.Toast.LENGTH_SHORT).show()
@@ -356,7 +357,10 @@ fun LauncherScreen(viewModel: LauncherViewModel, homePresses: Int) {
         }
     }
 
-    CompositionLocalProvider(LocalBadges provides if (viewModel.badgesOn) badgeCounts else emptyMap()) {
+    CompositionLocalProvider(
+        LocalBadges provides if (viewModel.badgesOn) badgeCounts else emptyMap(),
+        LocalIconShape provides viewModel.iconShape,
+    ) {
     Box(Modifier.fillMaxSize().onSizeChanged { screenWidth = it.width }) {
         HomeScreen(
             pages = viewModel.pages,
@@ -376,6 +380,9 @@ fun LauncherScreen(viewModel: LauncherViewModel, homePresses: Int) {
                     onDateClick = { LauncherIntents.calendar(context) },
                     onWeatherClick = { LauncherIntents.weather(context) },
                     modifier = modifier,
+                    style = viewModel.glanceStyle,
+                    showClock = viewModel.showClock,
+                    onClockClick = { LauncherIntents.clock(context) },
                 )
             },
             onTapItem = ::tapItem,
@@ -389,15 +396,28 @@ fun LauncherScreen(viewModel: LauncherViewModel, homePresses: Int) {
                 WidgetBox(
                     item = item,
                     dimmed = widgetDrag?.widgetId == item.id,
+                    menuOpen = widgetMenuFor == item.id,
+                    onMenuDismiss = { widgetMenuFor = null },
+                    menu = buildList {
+                        add(MenuAction("Cambiar tamaño", Icons.Default.Edit) { editingWidget = item.id })
+                        if (WidgetHub.canReconfigure(context, item.id)) {
+                            add(MenuAction("Configurar", Icons.Default.Settings) {
+                                activity?.let { WidgetHub.startConfigure(it, item.id, WidgetHub.REQUEST_RECONFIGURE) }
+                            })
+                        }
+                        add(MenuAction("Quitar", Icons.Default.Close) { viewModel.removeWidget(item.id) })
+                    },
                     width = w,
                     height = h,
                     modifier = modifier,
                     listener = { topLeft ->
                         object : NonoWidgetHostView.Listener {
-                            override fun onLongPress() { editingWidget = null }
-                            override fun onLongPressRelease() { editingWidget = item.id }
+                            // Mantener presionado → menú (Cambiar tamaño, Configurar, Quitar)
+                            override fun onLongPress() { editingWidget = null; widgetMenuFor = item.id }
+                            override fun onLongPressRelease() {}
                             override fun onDragStart(rawX: Float, rawY: Float) {
                                 editingWidget = null
+                                widgetMenuFor = null
                                 val start = Offset(rawX, rawY)
                                 widgetDrag = WidgetDrag(item.id, null, item.spanX, item.spanY, start - topLeft(), start)
                             }
@@ -428,11 +448,9 @@ fun LauncherScreen(viewModel: LauncherViewModel, homePresses: Int) {
                     cellH = cellH,
                     columns = grid.columns,
                     rows = grid.rows,
+                    reservedRows = grid.reservedRows,
                     limits = remember(item.id, metrics.cellW) { WidgetHub.limits(context, item.id, metrics.cellW, metrics.cellH) },
-                    canReconfigure = remember(item.id) { WidgetHub.canReconfigure(context, item.id) },
                     onResize = { c, r, sx, sy -> viewModel.resizeWidget(item.id, c, r, sx, sy) },
-                    onRemove = { editingWidget = null; viewModel.removeWidget(item.id) },
-                    onReconfigure = { activity?.let { WidgetHub.startConfigure(it, item.id, WidgetHub.REQUEST_RECONFIGURE) } },
                     onDone = { editingWidget = null },
                 )
             },
@@ -761,12 +779,16 @@ private class TopLeft { var value = Offset.Zero }
 private fun WidgetBox(
     item: WidgetItem,
     dimmed: Boolean,
+    menuOpen: Boolean,
+    onMenuDismiss: () -> Unit,
+    menu: List<MenuAction>,
     width: androidx.compose.ui.unit.Dp,
     height: androidx.compose.ui.unit.Dp,
     modifier: Modifier,
     listener: (topLeft: () -> Offset) -> NonoWidgetHostView.Listener,
 ) {
     val topLeft = remember(item.id) { TopLeft() }
+    Box(modifier.onGloballyPositioned { topLeft.value = it.positionInRoot() }) {
     androidx.compose.runtime.key(item.id) {
         androidx.compose.ui.viewinterop.AndroidView(
             factory = { ctx ->
@@ -777,10 +799,12 @@ private fun WidgetBox(
                 }
             },
             update = { v -> (v as? NonoWidgetHostView)?.listener = listener { topLeft.value } },
-            modifier = modifier
-                .onGloballyPositioned { topLeft.value = it.positionInRoot() }
+            modifier = Modifier
+                .fillMaxSize()
                 .graphicsLayer { alpha = if (dimmed) 0.35f else 1f },
         )
+    }
+    ActionMenu(expanded = menuOpen, onDismiss = onMenuDismiss, actions = menu)
     }
     LaunchedEffect(item.id, width, height) { WidgetHub.updateSize(item.id, width.value, height.value) }
 }

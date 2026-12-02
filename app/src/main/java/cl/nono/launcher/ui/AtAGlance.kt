@@ -1,9 +1,20 @@
 package cl.nono.launcher.ui
 
+import android.text.format.DateFormat
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -12,20 +23,36 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import cl.nono.launcher.GlanceStyle
 import cl.nono.launcher.weather.Weather
 import kotlinx.coroutines.delay
-import java.time.LocalDate
+import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import kotlin.math.cos
+import kotlin.math.min
+import kotlin.math.sin
 
 /**
- * "De un vistazo" (como en Pixel): fecha y clima arriba del escritorio.
- * Toca la fecha → calendario. Toca el clima → pronóstico.
+ * "De un vistazo" (como en Pixel): reloj, fecha y clima arriba del escritorio.
+ * Toca la hora → alarmas. Toca la fecha → calendario. Toca el clima → pronóstico.
+ * Se adapta al alto disponible (1 o 2 filas).
  */
 @Composable
 fun AtAGlance(
@@ -36,49 +63,187 @@ fun AtAGlance(
     onDateClick: () -> Unit,
     onWeatherClick: () -> Unit,
     modifier: Modifier = Modifier,
+    style: GlanceStyle = GlanceStyle.PIXEL,
+    showClock: Boolean = true,
+    onClockClick: () -> Unit = {},
 ) {
-    // Se actualiza solo a medianoche
-    var today by remember { mutableStateOf(LocalDate.now()) }
+    val context = LocalContext.current
+    // Se actualiza cada vez que cambia el minuto
+    var now by remember { mutableStateOf(LocalDateTime.now()) }
     LaunchedEffect(Unit) {
         while (true) {
-            delay(60_000)
-            today = LocalDate.now()
+            val t = LocalDateTime.now()
+            now = t
+            delay((60 - t.second) * 1000L - t.nano / 1_000_000 + 50)
         }
     }
-    val dateText = remember(today) {
-        DateTimeFormatter.ofPattern("EEEE, d 'de' MMMM", Locale.getDefault())
-            .format(today)
+    val is24 = remember { DateFormat.is24HourFormat(context) }
+    val time = remember(now.hour, now.minute, is24) {
+        now.format(DateTimeFormatter.ofPattern(if (is24) "HH:mm" else "h:mm"))
+    }
+    val date = remember(now.toLocalDate()) {
+        now.format(DateTimeFormatter.ofPattern("EEEE, d 'de' MMMM", Locale.getDefault()))
             .replaceFirstChar { it.titlecase(Locale.getDefault()) }
     }
+    val weatherText = when {
+        !showWeather -> null
+        !hasPermission -> "Toca para ver el clima"
+        weather != null -> "${weather.emoji} ${weather.tempC} °C"
+        else -> null
+    }
+    val onWeather = { if (hasPermission) onWeatherClick() else onRequestPermission() }
 
-    Column(
-        modifier = modifier.padding(horizontal = 16.dp),
-        verticalArrangement = Arrangement.Center,
-    ) {
-        Text(
-            text = dateText,
-            style = WallpaperTextStyle.copy(fontSize = 22.sp, fontWeight = FontWeight.Medium),
-            modifier = Modifier
-                .clip(RoundedCornerShape(12.dp))
-                .clickable(onClick = onDateClick)
-                .padding(horizontal = 6.dp, vertical = 2.dp),
-        )
-        if (showWeather) {
-            val text = when {
-                !hasPermission -> "Toca para ver el clima"
-                weather != null -> "${weather.emoji}  ${weather.tempC} °C · ${weather.description}"
-                else -> null
+    BoxWithConstraints(modifier.padding(horizontal = 12.dp)) {
+        val density = LocalDensity.current
+        val h = maxHeight
+        val w = maxWidth
+        fun sp(d: Dp): TextUnit = with(density) { d.toSp() }
+
+        when {
+            !showClock -> DateAndWeather(date, weatherText, onDateClick, onWeather, sp(h * 0.22f).coerceMax(24f), Alignment.Start)
+
+            style == GlanceStyle.PIXEL -> Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center) {
+                Clickable(onClockClick) {
+                    Text(time, style = WallpaperTextStyle.copy(fontSize = sp(h * 0.42f), fontWeight = FontWeight.Normal, lineHeight = sp(h * 0.46f)))
+                }
+                InfoLine(date, weatherText, onDateClick, onWeather, sp(h * 0.13f).coerceMax(18f))
             }
-            if (text != null) {
-                Text(
-                    text = text,
-                    style = WallpaperTextStyle.copy(fontSize = 15.sp),
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(12.dp))
-                        .clickable { if (hasPermission) onWeatherClick() else onRequestPermission() }
-                        .padding(horizontal = 6.dp, vertical = 2.dp),
-                )
+
+            style == GlanceStyle.CENTERED -> Column(
+                Modifier.fillMaxSize(),
+                verticalArrangement = Arrangement.Center,
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Clickable(onClockClick) {
+                    Text(
+                        time,
+                        style = WallpaperTextStyle.copy(fontSize = sp(h * 0.55f), fontWeight = FontWeight.Light, lineHeight = sp(h * 0.58f)),
+                        textAlign = TextAlign.Center,
+                    )
+                }
+                InfoLine(date, weatherText, onDateClick, onWeather, sp(h * 0.13f).coerceMax(18f), center = true)
+            }
+
+            style == GlanceStyle.ANALOG -> Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    Modifier
+                        .fillMaxHeight()
+                        .padding(vertical = 4.dp)
+                        .size(min(h.value * 0.92f, w.value * 0.4f).dp)
+                        .clip(RoundedCornerShape(50))
+                        .clickable(onClick = onClockClick),
+                ) {
+                    AnalogClock(now.hour, now.minute, Modifier.fillMaxSize())
+                }
+                Spacer(Modifier.width(14.dp))
+                DateAndWeather(date, weatherText, onDateClick, onWeather, sp(h * 0.17f).coerceMax(22f), Alignment.Start)
+            }
+
+            else -> Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center) {
+                // Minimalista: letra fina, sin clima
+                Clickable(onClockClick) {
+                    Text(time, style = WallpaperTextStyle.copy(fontSize = sp(h * 0.45f), fontWeight = FontWeight.Thin, lineHeight = sp(h * 0.48f)))
+                }
+                Clickable(onDateClick) {
+                    Text(
+                        date.uppercase(Locale.getDefault()),
+                        style = WallpaperTextStyle.copy(fontSize = sp(h * 0.1f).coerceMax(14f), fontWeight = FontWeight.Light, letterSpacing = sp(1.5.dp)),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
         }
+    }
+}
+
+private fun TextUnit.coerceMax(max: Float): TextUnit = if (value > max) TextUnit(max, type) else this
+
+@Composable
+private fun Clickable(onClick: () -> Unit, content: @Composable () -> Unit) {
+    Box(
+        Modifier
+            .clip(RoundedCornerShape(12.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 4.dp),
+    ) { content() }
+}
+
+/** "Martes, 2 de diciembre  ·  ☁ 18 °C" en una línea. */
+@Composable
+private fun InfoLine(
+    date: String,
+    weather: String?,
+    onDate: () -> Unit,
+    onWeather: () -> Unit,
+    size: TextUnit,
+    center: Boolean = false,
+) {
+    val style = WallpaperTextStyle.copy(fontSize = size, fontWeight = FontWeight.Medium)
+    Row(
+        horizontalArrangement = if (center) Arrangement.Center else Arrangement.Start,
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = if (center) Modifier.fillMaxWidth() else Modifier,
+    ) {
+        Clickable(onDate) { Text(date, style = style, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+        if (weather != null) {
+            Text("·", style = style)
+            Clickable(onWeather) { Text(weather, style = style, maxLines = 1) }
+        }
+    }
+}
+
+/** Fecha arriba y clima abajo. */
+@Composable
+private fun DateAndWeather(
+    date: String,
+    weather: String?,
+    onDate: () -> Unit,
+    onWeather: () -> Unit,
+    size: TextUnit,
+    align: Alignment.Horizontal,
+) {
+    Column(Modifier.fillMaxHeight(), verticalArrangement = Arrangement.Center, horizontalAlignment = align) {
+        Clickable(onDate) {
+            Text(date, style = WallpaperTextStyle.copy(fontSize = size, fontWeight = FontWeight.Medium), maxLines = 2)
+        }
+        if (weather != null) {
+            Clickable(onWeather) {
+                Text(weather, style = WallpaperTextStyle.copy(fontSize = size * 0.85f), maxLines = 1)
+            }
+        }
+    }
+}
+
+/** Reloj de agujas, blanco con sombra suave. */
+@Composable
+private fun AnalogClock(hour: Int, minute: Int, modifier: Modifier) {
+    Canvas(modifier) {
+        val r = min(size.width, size.height) / 2f
+        val c = Offset(size.width / 2f, size.height / 2f)
+        drawCircle(Color.Black.copy(alpha = 0.18f), r)
+        drawCircle(Color.White, r * 0.96f, style = Stroke(width = r * 0.05f))
+        for (i in 0 until 12) {
+            val a = Math.toRadians(i * 30.0 - 90)
+            val inner = if (i % 3 == 0) 0.72f else 0.8f
+            drawLine(
+                Color.White,
+                c + Offset((cos(a) * r * inner).toFloat(), (sin(a) * r * inner).toFloat()),
+                c + Offset((cos(a) * r * 0.86f).toFloat(), (sin(a) * r * 0.86f).toFloat()),
+                strokeWidth = r * (if (i % 3 == 0) 0.06f else 0.03f),
+                cap = StrokeCap.Round,
+            )
+        }
+        fun hand(angleDeg: Double, length: Float, width: Float, color: Color) {
+            val a = Math.toRadians(angleDeg - 90)
+            drawLine(
+                color, c,
+                c + Offset((cos(a) * r * length).toFloat(), (sin(a) * r * length).toFloat()),
+                strokeWidth = r * width, cap = StrokeCap.Round,
+            )
+        }
+        hand((hour % 12) * 30.0 + minute * 0.5, 0.5f, 0.09f, Color.White)
+        hand(minute * 6.0, 0.72f, 0.06f, Color.White)
+        drawCircle(Color.White, r * 0.07f, c)
     }
 }

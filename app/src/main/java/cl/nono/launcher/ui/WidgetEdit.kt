@@ -46,11 +46,9 @@ fun WidgetEditOverlay(
     cellH: Dp,
     columns: Int,
     rows: Int,
+    reservedRows: Int,
     limits: WidgetHub.Limits,
-    canReconfigure: Boolean,
     onResize: (col: Int, row: Int, spanX: Int, spanY: Int) -> Unit,
-    onRemove: () -> Unit,
-    onReconfigure: () -> Unit,
     onDone: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
@@ -58,7 +56,7 @@ fun WidgetEditOverlay(
     val cwPx = with(density) { cellW.toPx() }
     val chPx = with(density) { cellH.toPx() }
     var preview by remember(item) { mutableStateOf(item) }
-    val minRow = if (item.page == 0) 1 else 0
+    val minRow = if (item.page == 0) reservedRows else 0
 
     fun compute(side: Side, acc: Offset): WidgetItem = when (side) {
         Side.Right -> {
@@ -135,9 +133,15 @@ fun WidgetEditOverlay(
         modifier = Modifier.offset(cellW * item.col, toolbarY).padding(4.dp),
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        val chip = AssistChipDefaults.assistChipColors(containerColor = colors.surfaceContainerHigh)
-        AssistChip(onClick = onRemove, label = { Text("Quitar") }, colors = chip)
-        if (canReconfigure) AssistChip(onClick = onReconfigure, label = { Text("Configurar") }, colors = chip)
+        AssistChip(
+            onClick = {},
+            enabled = false,
+            label = { Text("Arrastra los puntos para cambiar el tamaño") },
+            colors = AssistChipDefaults.assistChipColors(
+                disabledContainerColor = colors.surfaceContainerHigh,
+                disabledLabelColor = colors.onSurface,
+            ),
+        )
         AssistChip(
             onClick = onDone,
             label = { Text("Listo") },
