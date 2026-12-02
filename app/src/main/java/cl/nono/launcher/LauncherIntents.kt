@@ -1,0 +1,70 @@
+package cl.nono.launcher
+
+import android.app.SearchManager
+import android.content.ActivityNotFoundException
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.provider.CalendarContract
+import android.provider.Settings
+import android.speech.RecognizerIntent
+import android.widget.Toast
+import cl.nono.launcher.settings.SettingsActivity
+
+/** Atajos para abrir otras apps o pantallas del sistema. */
+object LauncherIntents {
+
+    private fun start(context: Context, intent: Intent, fallback: Intent? = null) {
+        try {
+            context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        } catch (e: ActivityNotFoundException) {
+            if (fallback != null) start(context, fallback)
+            else Toast.makeText(context, "No encontré una app para esto", Toast.LENGTH_SHORT).show()
+        } catch (e: SecurityException) {
+            Toast.makeText(context, "No se pudo abrir", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    /** Barra de búsqueda: abre la búsqueda de Google. */
+    fun search(context: Context) = start(
+        context,
+        Intent("android.search.action.GLOBAL_SEARCH"),
+        Intent(Intent.ACTION_WEB_SEARCH).putExtra(SearchManager.QUERY, ""),
+    )
+
+    fun voiceSearch(context: Context) = start(
+        context,
+        Intent(RecognizerIntent.ACTION_WEB_SEARCH),
+        Intent(RecognizerIntent.ACTION_VOICE_SEARCH_HANDS_FREE),
+    )
+
+    fun webSearch(context: Context, query: String) = start(
+        context,
+        Intent(Intent.ACTION_WEB_SEARCH).putExtra(SearchManager.QUERY, query),
+        Intent(Intent.ACTION_VIEW, Uri.parse("https://www.google.com/search?q=" + Uri.encode(query))),
+    )
+
+    fun calendar(context: Context) = start(
+        context,
+        Intent.makeMainSelectorActivity(Intent.ACTION_MAIN, Intent.CATEGORY_APP_CALENDAR),
+        Intent(Intent.ACTION_VIEW, CalendarContract.CONTENT_URI.buildUpon().appendPath("time").build()),
+    )
+
+    fun weather(context: Context) = start(
+        context,
+        Intent(Intent.ACTION_VIEW, Uri.parse("https://www.google.com/search?q=clima")),
+    )
+
+    fun wallpaper(context: Context) = start(
+        context,
+        Intent.createChooser(Intent(Intent.ACTION_SET_WALLPAPER), "Fondo de pantalla"),
+    )
+
+    fun nonoSettings(context: Context) = start(context, Intent(context, SettingsActivity::class.java))
+
+    /** Pantalla del sistema para permitir que Nono instale sus actualizaciones. */
+    fun allowInstallUpdates(context: Context) = start(
+        context,
+        Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${context.packageName}")),
+    )
+}

@@ -1,0 +1,12 @@
+.gradle/
+build/
+app/build/
+local.properties
+.idea/
+*.iml
+.DS_Store
+captures/
+.kotlin/
+# La llave de firma NUNCA va al repo: GitHub la saca del secreto NONO_KEYSTORE_B64
+keystore/
+*.jks

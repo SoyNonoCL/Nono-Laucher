@@ -1,0 +1,61 @@
+# Cada vez que subas cambios a "main", GitHub:
+#  1) compila el APK firmado con tu llave (secreto NONO_KEYSTORE_B64)
+#  2) lo publica como "Release" → Nono Launcher en tu teléfono lo detecta y se actualiza solo.
+name: Compilar y publicar
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch: {}   # botón "Run workflow" para compilar a mano
+
+permissions:
+  contents: write         # necesario para crear Releases
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Preparar llave de firma
+        env:
+          NONO_KEYSTORE_B64: ${{ secrets.NONO_KEYSTORE_B64 }}
+        run: |
+          if [ -z "$NONO_KEYSTORE_B64" ]; then
+            echo "::error::Falta el secreto NONO_KEYSTORE_B64 (Settings → Secrets and variables → Actions)"
+            exit 1
+          fi
+          mkdir -p keystore
+          echo "$NONO_KEYSTORE_B64" | base64 -d > keystore/nono.jks
+
+      - name: Número de versión
+        run: echo "NONO_VERSION_CODE=$((100 + GITHUB_RUN_NUMBER))" >> "$GITHUB_ENV"
+
+      - name: Compilar
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleRelease
+          mkdir -p out
+          cp app/build/outputs/apk/release/app-release.apk "out/NonoLauncher-v${NONO_VERSION_CODE}.apk"
+
+      - name: Publicar versión
+        env:
+          GH_TOKEN: ${{ github.token }}
+          COMMIT_MSG: ${{ github.event.head_commit.message }}
+        run: |
+          NOTES="${COMMIT_MSG:-Compilación manual}"
+          gh release create "v${NONO_VERSION_CODE}" "out/NonoLauncher-v${NONO_VERSION_CODE}.apk" \
+            --title "Nono Launcher 1.0.${NONO_VERSION_CODE}" \
+            --notes "$NOTES"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: NonoLauncher-apk
+          path: out/*.apk
