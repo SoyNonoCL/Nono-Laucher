@@ -2,7 +2,6 @@ package cl.nono.launcher.ui.drag
 
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.awaitLongPressOrCancellation
 import androidx.compose.foundation.gestures.drag
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -17,6 +16,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
@@ -31,6 +31,8 @@ import cl.nono.launcher.ui.MenuAction
 import kotlinx.coroutines.CancellationException
 
 private class RectRef { var rect = Rect.Zero }
+
+private enum class Gesture { Tap, Cancel }
 
 /**
  * Envuelve un ícono con el comportamiento de Pixel:
@@ -63,16 +65,38 @@ fun DraggableItem(
             .pointerInput(key, source) {
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
-                    val longPress = awaitLongPressOrCancellation(down.id)
 
-                    if (longPress == null) {
-                        // Se soltó antes del "mantener presionado": fue un toque
-                        val up = currentEvent.changes.firstOrNull { it.id == down.id }
-                        if (up != null && up.changedToUpIgnoreConsumed() && !up.isConsumed) {
-                            up.consume()
-                            tap()
+                    // Esperamos el "mantener presionado". Si antes de eso se suelta, es un toque;
+                    // si el dedo se mueve, es un desplazamiento (lista, pantallas) y no es nuestro.
+                    val early: Gesture? = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
+                        var result: Gesture? = null
+                        while (result == null) {
+                            val event = awaitPointerEvent(PointerEventPass.Main)
+                            val change = event.changes.firstOrNull { it.id == down.id }
+                            result = when {
+                                change == null -> Gesture.Cancel
+                                change.changedToUpIgnoreConsumed() -> {
+                                    if (change.isConsumed) {
+                                        Gesture.Cancel
+                                    } else {
+                                        // Lo marcamos como nuestro antes que lo vea el fondo
+                                        change.consume()
+                                        Gesture.Tap
+                                    }
+                                }
+                                change.isConsumed -> Gesture.Cancel
+                                (change.position - down.position).getDistance() > viewConfiguration.touchSlop ->
+                                    Gesture.Cancel
+                                else -> null
+                            }
                         }
-                        return@awaitEachGesture
+                        result
+                    }
+
+                    when (early) {
+                        Gesture.Tap -> { tap(); return@awaitEachGesture }
+                        Gesture.Cancel -> return@awaitEachGesture
+                        null -> Unit // pasó el tiempo: es "mantener presionado"
                     }
 
                     haptic.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -80,13 +104,13 @@ fun DraggableItem(
                     var dragging = false
                     var total = Offset.Zero
                     try {
-                        val finished = drag(longPress.id) { change ->
+                        val finished = drag(down.id) { change ->
                             val delta = change.positionChange()
                             total += delta
                             if (!dragging && total.getDistance() > slop) {
                                 dragging = true
                                 menuOpen = false
-                                controller.start(key, source, bounds.rect.topLeft + longPress.position + total)
+                                controller.start(key, source, bounds.rect.topLeft + down.position + total)
                                 started()
                             } else if (dragging) {
                                 controller.move(delta)

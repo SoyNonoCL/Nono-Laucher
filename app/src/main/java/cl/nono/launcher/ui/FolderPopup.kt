@@ -1,6 +1,18 @@
 package cl.nono.launcher.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material3.Icon
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -16,7 +28,6 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -58,6 +69,7 @@ fun FolderPopup(
     val colors = MaterialTheme.colorScheme
     val focus = LocalFocusManager.current
     var name by remember(folder.id) { mutableStateOf(folder.name) }
+    val nameFocus = remember { FocusRequester() }
     val apps = folder.apps.mapNotNull { appsByKey[it] }
 
     Box(
@@ -78,30 +90,45 @@ fun FolderPopup(
                 .padding(16.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            BasicTextField(
-                value = name,
-                onValueChange = {
-                    name = it
-                    onRename(it.ifBlank { "Carpeta" })
-                },
-                singleLine = true,
-                textStyle = MaterialTheme.typography.titleLarge.copy(
-                    color = colors.onSurface,
-                    textAlign = TextAlign.Center,
-                ),
-                cursorBrush = SolidColor(colors.primary),
-                keyboardOptions = KeyboardOptions(
-                    capitalization = KeyboardCapitalization.Sentences,
-                    imeAction = ImeAction.Done,
-                ),
-                keyboardActions = KeyboardActions(onDone = { focus.clearFocus() }),
-                modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
-            )
-            Text(
-                "Toca el nombre para cambiarlo",
-                style = MaterialTheme.typography.labelSmall,
-                color = colors.onSurfaceVariant,
-            )
+            // Nombre editable con un lápiz chico al lado
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.Center,
+            ) {
+                BasicTextField(
+                    value = name,
+                    onValueChange = {
+                        name = it
+                        onRename(it.ifBlank { "Carpeta" })
+                    },
+                    singleLine = true,
+                    textStyle = MaterialTheme.typography.titleLarge.copy(
+                        color = colors.onSurface,
+                        textAlign = TextAlign.Center,
+                    ),
+                    cursorBrush = SolidColor(colors.primary),
+                    keyboardOptions = KeyboardOptions(
+                        capitalization = KeyboardCapitalization.Sentences,
+                        imeAction = ImeAction.Done,
+                    ),
+                    keyboardActions = KeyboardActions(onDone = { focus.clearFocus() }),
+                    modifier = Modifier
+                        .width(IntrinsicSize.Min)
+                        .widthIn(min = 40.dp, max = 240.dp)
+                        .focusRequester(nameFocus),
+                )
+                Spacer(Modifier.width(6.dp))
+                Icon(
+                    imageVector = Icons.Default.Edit,
+                    contentDescription = "Cambiar nombre",
+                    tint = colors.onSurfaceVariant,
+                    modifier = Modifier
+                        .size(18.dp)
+                        .clip(CircleShape)
+                        .clickable { nameFocus.requestFocus() },
+                )
+            }
             Spacer(Modifier.height(12.dp))
 
             apps.chunked(4).forEach { row ->
