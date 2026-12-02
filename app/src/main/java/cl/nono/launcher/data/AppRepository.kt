@@ -59,7 +59,7 @@ class AppRepository(private val context: Context) {
                 .map { info ->
                     val label = info.label.toString()
                     val component = info.componentName.flattenToString()
-                    val category = AppCategories.classify(info.componentName.packageName, info.applicationInfo)
+                    val category = AppCategories.classify(info.componentName.packageName, label, info.applicationInfo)
                     AppInfo(
                         // Las apps personales mantienen la key de siempre (compatibilidad)
                         key = if (isWork) "$component#$serial" else component,

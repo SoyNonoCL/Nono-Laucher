@@ -7,6 +7,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import cl.nono.launcher.data.AppCategories
 import cl.nono.launcher.data.AppInfo
 import cl.nono.launcher.data.AppRepository
 import cl.nono.launcher.data.DragSource
@@ -158,7 +159,7 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         val labels = prefs.customLabels()
         val categories = prefs.categoryOverrides()
         apps = rawApps
-            .map { it.copy(label = labels[it.key] ?: it.originalLabel, category = categories[it.key] ?: it.autoCategory) }
+            .map { it.copy(label = labels[it.key] ?: it.originalLabel, category = categories[it.key]?.takeIf { c -> c in AppCategories.ALL } ?: it.autoCategory) }
             .sortedWith { a, b -> collator.compare(a.label, b.label) }
         appsByKey = apps.associateBy { it.key }
     }
