@@ -1,5 +1,7 @@
 package cl.nono.launcher
 
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import android.app.Application
 import android.widget.Toast
 import androidx.compose.runtime.getValue
@@ -94,6 +96,9 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
     /** Accesos directos fijados (páginas web, etc.). Están en appsByKey pero no en el cajón. */
     private var shortcuts: List<AppInfo> = emptyList()
     private var rawShortcuts: List<AppInfo> = emptyList()
+    private var links: List<AppInfo> = emptyList()
+    private var linkSignature = 0
+    private val linkStore = cl.nono.launcher.data.CustomLinkStore(app)
 
     /** Categorías que creaste tú. */
     var customCategories by mutableStateOf(prefs.customCategories)
@@ -169,7 +174,33 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
     fun gestureAction(g: Gesture): Pair<GestureAction, String?> = GestureAction.parse(prefs.gesture(g))
 
     /** Accesos directos fijados (para la búsqueda). */
-    fun pinnedShortcuts(): List<AppInfo> = shortcuts
+    fun pinnedShortcuts(): List<AppInfo> = shortcuts + links.mapNotNull { appsByKey[it.key] }
+
+    // ---------- Accesos directos creados en Nono ----------
+
+    /** Crea un acceso a un sitio web (baja el logo del sitio) y lo pone en el escritorio. */
+    fun createWebLink(label: String, url: String, onDone: () -> Unit) {
+        viewModelScope.launch {
+            addLink(cl.nono.launcher.data.LinkFactory.web(label, url))
+            onDone()
+        }
+    }
+
+    fun createSettingLink(option: cl.nono.launcher.data.SettingOption) = addLink(cl.nono.launcher.data.LinkFactory.setting(option))
+
+    private fun addLink(link: cl.nono.launcher.data.CustomLink) {
+        linkStore.add(link)
+        store.addPendingPin(link.key)
+        toast("\"${link.label}\" se agregó al escritorio")
+        refreshApps()
+    }
+
+    /** Borra un acceso creado en Nono (sale del escritorio y de las carpetas). */
+    fun deleteLink(app: AppInfo) {
+        val id = app.link?.id ?: return
+        linkStore.remove(id)
+        refreshApps()
+    }
 
     suspend fun appShortcuts(app: AppInfo) = repo.appShortcuts(app)
 
@@ -290,8 +321,8 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch { BackupManager.autoBackupIfDue(getApplication(), prefs) }
         applyCustomizations()
         refreshUsage()
-        // Accesos directos nuevos (de Chrome, Brave, etc.) → al escritorio
-        if (store.hasPendingPins()) refreshApps()
+        // Accesos directos nuevos (de Chrome, Brave, etc., o creados en Ajustes de Nono) → al escritorio
+        if (store.hasPendingPins() || linkStore.signature() != linkSignature) refreshApps()
         // Cambiaste el pack, los temáticos o el fondo → volver a pintar los íconos
         val sig = iconSignatureNow()
         if (sig != iconSignature) {
@@ -328,6 +359,8 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             rawApps = repo.loadApps()
             rawShortcuts = repo.loadShortcuts()
+            linkSignature = linkStore.signature()
+            links = withContext(Dispatchers.Default) { repo.loadLinks() }
             applyCustomizations()
             refreshWorkState()
             placePendingPins()
@@ -359,7 +392,8 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         // Las apps ocultas no salen en el cajón ni en la búsqueda (sí en el escritorio, si las dejaste ahí)
         apps = all.filter { it.key !in hidden }
         shortcuts = rawShortcuts.map { it.copy(label = labels[it.key] ?: it.originalLabel) }
-        appsByKey = (all + shortcuts).associateBy { it.key }
+        val myLinks = links.map { it.copy(label = labels[it.key] ?: it.originalLabel) }
+        appsByKey = (all + shortcuts + myLinks).associateBy { it.key }
         customCategories = prefs.customCategories
         rebuildAutoFolders()
     }

@@ -24,7 +24,10 @@ data class AppInfo(
     val autoCategory: String = AppCategories.OTHER,
     /** Si no es null, es un acceso directo fijado (no una app). */
     val shortcutId: String? = null,
+    /** Si no es null, es un acceso directo creado en Nono (sitio web o ajuste). */
+    val link: CustomLink? = null,
 ) {
+    val isLink: Boolean get() = link != null
     val isShortcut: Boolean get() = shortcutId != null
 
     val isRenamed: Boolean get() = label != originalLabel

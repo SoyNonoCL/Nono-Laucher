@@ -1,5 +1,6 @@
 package cl.nono.launcher.ui
 
+import androidx.compose.material.icons.filled.Share
 import android.Manifest
 import android.app.Activity
 import androidx.activity.compose.BackHandler
@@ -116,6 +117,7 @@ fun LauncherScreen(viewModel: LauncherViewModel, homePresses: Int, homeWasVisibl
     var openDrawerFolderWork by rememberSaveable { mutableStateOf<Boolean?>(null) }
     var categoryFor by remember { mutableStateOf<AppInfo?>(null) }
     var creatingFolder by remember { mutableStateOf(false) }
+    var addingLink by remember { mutableStateOf(false) }
     var creatingCategory by remember { mutableStateOf(false) }
     var renamingCategory by remember { mutableStateOf<String?>(null) }
     val allDrawerFolders = viewModel.drawerFolders + viewModel.autoFolders.associateBy { it.id }
@@ -396,6 +398,7 @@ fun LauncherScreen(viewModel: LauncherViewModel, homePresses: Int, homeWasVisibl
     val emptyMenu = remember {
         listOf(
             MenuAction("Widgets", Icons.Default.Add) { pickerOpen = true },
+            MenuAction("Acceso directo", Icons.Default.Share) { addingLink = true },
             MenuAction("Fondo de pantalla", Icons.Default.Star) { LauncherIntents.wallpaper(context) },
             MenuAction("Ajustes de Nono", Icons.Default.Settings) { LauncherIntents.nonoSettings(context) },
         )
@@ -411,7 +414,9 @@ fun LauncherScreen(viewModel: LauncherViewModel, homePresses: Int, homeWasVisibl
                 MenuAction("Eliminar carpeta", Icons.Default.Close) { viewModel.removeAt(slot) },
             )
             else -> viewModel.appsByKey[key]?.let { app ->
-                if (app.isShortcut) listOf(rename(app), changeIcon(app), remove, appInfo(app))
+                if (app.isLink) listOf(rename(app), changeIcon(app), remove,
+                    MenuAction("Eliminar acceso directo", Icons.Default.Delete) { viewModel.deleteLink(app) })
+                else if (app.isShortcut) listOf(rename(app), changeIcon(app), remove, appInfo(app))
                 else listOf(rename(app), changeIcon(app), remove, appInfo(app), uninstall(app))
             } ?: emptyList()
         }
@@ -554,6 +559,7 @@ fun LauncherScreen(viewModel: LauncherViewModel, homePresses: Int, homeWasVisibl
                 options = viewModel.drawerOptions,
                 drawerMenu = listOf(
                     MenuAction("Nueva carpeta", Icons.Default.Add) { creatingFolder = true },
+                    MenuAction("Acceso directo (web o ajuste)", Icons.Default.Share) { addingLink = true },
                     MenuAction("Nueva categoría", Icons.Default.Star) { creatingCategory = true },
                     MenuAction("Ajustes del cajón", Icons.Default.Settings) { LauncherIntents.drawerSettings(context) },
                 ),
@@ -643,9 +649,7 @@ fun LauncherScreen(viewModel: LauncherViewModel, homePresses: Int, homeWasVisibl
                             },
                             rename(app),
                         changeIcon(app),
-                            appInfo(app),
-                            uninstall(app),
-                        )
+                        ) + if (app.isLink || app.isShortcut) emptyList() else listOf(appInfo(app), uninstall(app))
                     },
                     onRename = { viewModel.renameFolder(folder.id, it) },
                     look = folderLook,
@@ -849,6 +853,13 @@ fun LauncherScreen(viewModel: LauncherViewModel, homePresses: Int, homeWasVisibl
         )
     }
 
+    if (addingLink) {
+        AddLinkDialog(
+            onCreateWeb = { label, url, done -> viewModel.createWebLink(label, url, done) },
+            onCreateSetting = { viewModel.createSettingLink(it) },
+            onDismiss = { addingLink = false },
+        )
+    }
     if (creatingFolder) {
         AppMultiPickerDialog(
             title = "Nueva carpeta",

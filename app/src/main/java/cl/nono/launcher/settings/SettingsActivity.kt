@@ -1,5 +1,9 @@
 package cl.nono.launcher.settings
 
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Share
 import cl.nono.launcher.ui.BadgeForPreview
 import androidx.compose.foundation.layout.width
 import cl.nono.launcher.BadgeColor
@@ -159,6 +163,7 @@ private enum class Page(val title: String) {
     MENU("Menú y globitos"),
     GESTURES("Gestos"),
     FOLDERS("Carpetas"),
+    LINKS("Accesos directos"),
 }
 
 /** Lo que encuentra el buscador de Ajustes. */
@@ -194,6 +199,8 @@ private val SETTINGS_INDEX = listOf(
     SettingEntry("Copia automática semanal", "Copia de seguridad", Page.BACKUP, "automatica"),
     SettingEntry("Restablecer todo", "Copia de seguridad", Page.BACKUP, "borrar reiniciar fabrica"),
     SettingEntry("Globitos de notificaciones", "Ajustes de Nono", Page.MAIN, "insignias badges numero"),
+    SettingEntry("Acceso directo a un sitio web", "Accesos directos", Page.LINKS, "web pagina url link enlace"),
+    SettingEntry("Acceso directo a un ajuste del teléfono", "Accesos directos", Page.LINKS, "wifi bluetooth bateria ajustes atajo"),
     SettingEntry("Estilo de los globitos", "Menú y globitos", Page.MENU, "badges punto numero esquina color tamaño"),
     SettingEntry("Atajos de la app en el menú", "Menú y globitos", Page.MENU, "shortcuts mantener presionado"),
     SettingEntry("Estilo del menú", "Menú y globitos", Page.MENU, "lista iconos popup"),
@@ -239,6 +246,7 @@ private fun SettingsRoot(resumeTick: Int, startPage: String?, onExit: () -> Unit
         Page.MENU -> MenuBadgesPage(prefs, onBack = back)
         Page.GESTURES -> GesturesPage(prefs, onBack = back)
         Page.FOLDERS -> FoldersPage(prefs, onBack = back)
+        Page.LINKS -> LinksPage(prefs, onBack = back)
     }
 }
 
@@ -297,6 +305,7 @@ private fun MainPage(prefs: UserPrefs, resumeTick: Int, onBack: () -> Unit, open
         NavItem("Íconos", "Forma, pack de íconos, íconos temáticos", Icons.Default.Face) { open(Page.ICONS) }
         NavItem("Cajón de apps", "Columnas, barra A–Z, por páginas, pestañas", Icons.AutoMirrored.Filled.List) { open(Page.DRAWER) }
         NavItem("Carpetas", "Un toque abre la primera app, estilo del ícono y de la ventana", Icons.Default.Star) { open(Page.FOLDERS) }
+        NavItem("Accesos directos", "Sitios web y ajustes del teléfono en el escritorio", Icons.Default.Share) { open(Page.LINKS) }
         NavItem("Gestos", "Deslizar, doble toque, dos dedos, pellizcar, botón Inicio", Icons.Default.Refresh) { open(Page.GESTURES) }
         NavItem("Menú y globitos", "Atajos de cada app, estilo del menú y de los globitos", Icons.Default.Info) { open(Page.MENU) }
         NavItem("Fondo de pantalla", null, Icons.Default.Star) { LauncherIntents.wallpaper(context) }
@@ -1135,5 +1144,76 @@ private fun FoldersPage(prefs: UserPrefs, onBack: () -> Unit) {
         SliderSetting("Esquinas", look.radius, 0..40, step = 4, suffix = " dp") { save(look.copy(radius = it)) }
         SliderSetting("Columnas", look.columns, 3..6) { save(look.copy(columns = it)) }
         SwitchSetting("Mostrar el nombre", look.showName) { save(look.copy(showName = it)) }
+    }
+}
+
+// =====================================================================
+//  Accesos directos (sitios web y ajustes)
+// =====================================================================
+
+@Composable
+private fun LinksPage(prefs: UserPrefs, onBack: () -> Unit) {
+    val context = LocalContext.current
+    val linkStore = remember { cl.nono.launcher.data.CustomLinkStore(context) }
+    val layout = remember { cl.nono.launcher.data.HomeLayoutStore(context) }
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    var links by remember { mutableStateOf(linkStore.all()) }
+    var adding by remember { mutableStateOf(false) }
+    var deleting by remember { mutableStateOf<cl.nono.launcher.data.CustomLink?>(null) }
+
+    fun add(link: cl.nono.launcher.data.CustomLink) {
+        linkStore.add(link)
+        layout.addPendingPin(link.key)    // al volver al escritorio aparece en un espacio libre
+        links = linkStore.all()
+        android.widget.Toast.makeText(context, "\"${link.label}\" se agregará al escritorio", android.widget.Toast.LENGTH_SHORT).show()
+    }
+
+    PageScaffold(Page.LINKS.title, onBack, preview = null) {
+        Hint("Accesos a sitios web y a ajustes del teléfono. Al crear uno, aparece en el primer espacio libre del escritorio.")
+        NavItem("Agregar acceso directo", "Sitio web o ajuste del teléfono", Icons.Default.Add) { adding = true }
+        if (links.isNotEmpty()) SectionTitle("Tus accesos directos")
+        links.forEach { link ->
+            val icon = remember(link.id) { link.iconPng?.let { cl.nono.launcher.data.LinkIcons.fromBase64(it)?.asImageBitmap() } }
+            ListItem(
+                headlineContent = { Text(link.label) },
+                supportingContent = {
+                    Text(
+                        if (link.kind == cl.nono.launcher.data.CustomLink.Kind.WEB) link.target.removePrefix("https://").removePrefix("http://")
+                        else "Ajuste del teléfono",
+                        maxLines = 1,
+                    )
+                },
+                leadingContent = { icon?.let { Image(it, null, Modifier.size(36.dp)) } },
+                trailingContent = {
+                    Row {
+                        IconButton(onClick = {
+                            layout.addPendingPin(link.key)
+                            android.widget.Toast.makeText(context, "Se pondrá en el escritorio si no está", android.widget.Toast.LENGTH_SHORT).show()
+                        }) { Icon(Icons.Default.Home, contentDescription = "Poner en el escritorio") }
+                        IconButton(onClick = { deleting = link }) { Icon(Icons.Default.Delete, contentDescription = "Eliminar") }
+                    }
+                },
+                colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+            )
+        }
+    }
+
+    if (adding) {
+        cl.nono.launcher.ui.AddLinkDialog(
+            onCreateWeb = { label, url, done ->
+                scope.launch { add(cl.nono.launcher.data.LinkFactory.web(label, url)); done() }
+            },
+            onCreateSetting = { add(cl.nono.launcher.data.LinkFactory.setting(it)) },
+            onDismiss = { adding = false },
+        )
+    }
+    deleting?.let { link ->
+        AlertDialog(
+            onDismissRequest = { deleting = null },
+            title = { Text("¿Eliminar \"${link.label}\"?") },
+            text = { Text("Se quita del escritorio y de las carpetas.") },
+            confirmButton = { TextButton(onClick = { linkStore.remove(link.id); links = linkStore.all(); deleting = null }) { Text("Eliminar") } },
+            dismissButton = { TextButton(onClick = { deleting = null }) { Text("Cancelar") } },
+        )
     }
 }

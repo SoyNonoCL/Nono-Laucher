@@ -29,7 +29,7 @@ object BackupManager {
     private const val KEEP_AUTO = 4
 
     /** Archivos de preferencias que se guardan. */
-    private val PREF_FILES = listOf("settings", "labels", "categories", "icons", "usage", "home_layout")
+    private val PREF_FILES = listOf("settings", "labels", "categories", "icons", "usage", "home_layout", "links")
 
     /** Datos de este teléfono que no se copian (y se conservan al restaurar). */
     private val LOCAL_ONLY = mapOf(

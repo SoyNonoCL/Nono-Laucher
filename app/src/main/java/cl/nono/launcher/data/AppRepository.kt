@@ -1,5 +1,6 @@
 package cl.nono.launcher.data
 
+import android.content.ComponentName
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -238,7 +239,59 @@ class AppRepository(private val context: Context, private val prefs: UserPrefs) 
         }
     }
 
+    /** Accesos directos creados en Nono, con el ícono en la forma elegida. */
+    fun loadLinks(): List<AppInfo> {
+        val shape = prefs.iconShape
+        val overrides = prefs.iconOverrides()
+        return CustomLinkStore(context).all().map { link ->
+            val key = link.key
+            val o = overrides[key]
+            // Ícono de un pack: se respeta tal cual
+            val fromPack = o?.takeIf { it.startsWith("pack:") }?.let {
+                val (p, name) = it.removePrefix("pack:").split('|', limit = 2).let { x -> x[0] to x.getOrElse(1) { "" } }
+                runCatching { IconPackManager.loadDrawable(context, p, name)?.toBitmap(iconSizePx, iconSizePx) }.getOrNull()
+            }
+            val bmp = fromPack ?: run {
+                val base = o?.takeIf { it.startsWith("file:") }?.let { CustomIcons.load(it.removePrefix("file:")) }
+                    ?: link.iconPng?.let { LinkIcons.fromBase64(it) }
+                    ?: LinkIcons.letter(link.label)
+                LinkIcons.shaped(Bitmap.createScaledBitmap(base, iconSizePx, iconSizePx, true), shape)
+            }
+            AppInfo(
+                key = key,
+                label = link.label,
+                originalLabel = link.label,
+                packageName = context.packageName,
+                component = ComponentName(context.packageName, key),
+                user = me,
+                icon = bmp.asImageBitmap(),
+                shortcutId = key,
+                link = link,
+            )
+        }
+    }
+
+    private fun launchLink(link: CustomLink) {
+        val flags = Intent.FLAG_ACTIVITY_NEW_TASK
+        when (link.kind) {
+            CustomLink.Kind.WEB -> runCatching {
+                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(link.target)).addFlags(flags))
+            }.onFailure { toast("No hay un navegador para abrir este sitio") }
+            CustomLink.Kind.SETTING -> {
+                // Abre la pantalla del ajuste limpia (no la última subpantalla que dejaste abierta)
+                val clear = flags or Intent.FLAG_ACTIVITY_CLEAR_TASK
+                val ok = runCatching { context.startActivity(Intent(link.target).addFlags(clear)) }.isSuccess ||
+                    (link.fallback != null && runCatching { context.startActivity(Intent(link.fallback).addFlags(clear)) }.isSuccess) ||
+                    runCatching { context.startActivity(Intent(android.provider.Settings.ACTION_SETTINGS).addFlags(clear)) }.isSuccess
+                if (!ok) toast("Este teléfono no tiene ese ajuste")
+            }
+        }
+    }
+
+    private fun toast(msg: String) = android.widget.Toast.makeText(context, msg, android.widget.Toast.LENGTH_SHORT).show()
+
     fun launch(app: AppInfo) {
+        app.link?.let { launchLink(it); return }
         runCatching {
             val id = app.shortcutId
             if (id != null) launcherApps.startShortcut(app.packageName, id, null, null, app.user)
@@ -251,6 +304,7 @@ class AppRepository(private val context: Context, private val prefs: UserPrefs) 
     }
 
     fun openAppInfo(app: AppInfo) {
+        if (app.isLink) return   // los accesos de Nono no tienen ficha de app
         runCatching {
             if (app.isShortcut) {
                 context.startActivity(

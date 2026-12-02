@@ -27,6 +27,10 @@ object Keys {
     fun shortcutKey(packageName: String, id: String, userSerial: Long) = "$SHORTCUT_PREFIX$packageName|$id|$userSerial"
 
     /** Carpetas automáticas del cajón (Google, Microsoft…). */
+    /** Accesos directos creados en Nono (sitios web y Ajustes del teléfono). */
+    const val LINK_PREFIX = "link:"
+    fun isLink(key: String) = key.startsWith(LINK_PREFIX)
+
     const val AUTO_FOLDER_PREFIX = "auto:"
     fun isAutoFolder(id: String) = id.startsWith(AUTO_FOLDER_PREFIX)
 }
