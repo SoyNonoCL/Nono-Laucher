@@ -136,11 +136,8 @@ object WidgetHub {
         val h = if (i.minResizeHeight > 0) i.minResizeHeight else i.minHeight
         val minX = if (cellWpx > 0) ceil(w / cellWpx).toInt().coerceAtLeast(1) else 1
         val minY = if (cellHpx > 0) ceil(h / cellHpx).toInt().coerceAtLeast(1) else 1
-        return Limits(
-            minX = minX,
-            minY = minY,
-            horizontal = i.resizeMode and AppWidgetProviderInfo.RESIZE_HORIZONTAL != 0,
-            vertical = i.resizeMode and AppWidgetProviderInfo.RESIZE_VERTICAL != 0,
-        )
+        // Se permite estirar a lo ancho y a lo alto siempre, aunque la app declare
+        // solo un sentido: el widget recibe su tamaño nuevo y se acomoda como pueda.
+        return Limits(minX = minX.coerceAtMost(2), minY = minY.coerceAtMost(1), horizontal = true, vertical = true)
     }
 }

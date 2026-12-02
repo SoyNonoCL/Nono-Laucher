@@ -68,7 +68,11 @@ object LauncherIntents {
     )
 
     /** Ajustes del teléfono (los de Android). */
-    fun phoneSettings(context: Context) = start(context, Intent(Settings.ACTION_SETTINGS))
+    fun phoneSettings(context: Context) = start(
+        context,
+        // CLEAR_TASK: descarta la pantalla interna que quedó abierta (Apps, Wi-Fi…) y parte desde el inicio
+        Intent(Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP),
+    )
 
     /** Permiso para leer cuántas notificaciones hay (globitos). */
     fun notificationAccess(context: Context) {
