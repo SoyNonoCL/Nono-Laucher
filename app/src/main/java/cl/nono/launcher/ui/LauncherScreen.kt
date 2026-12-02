@@ -112,6 +112,8 @@ fun LauncherScreen(viewModel: LauncherViewModel, homePresses: Int, homeWasVisibl
     var openFolderId by rememberSaveable { mutableStateOf<String?>(null) }
     var renaming by remember { mutableStateOf<AppInfo?>(null) }
     var openDrawerFolderId by rememberSaveable { mutableStateOf<String?>(null) }
+    // Perfil desde donde abriste la carpeta del cajón (para mostrar solo esas apps)
+    var openDrawerFolderWork by rememberSaveable { mutableStateOf<Boolean?>(null) }
     var categoryFor by remember { mutableStateOf<AppInfo?>(null) }
     var creatingFolder by remember { mutableStateOf(false) }
     var creatingCategory by remember { mutableStateOf(false) }
@@ -577,14 +579,17 @@ fun LauncherScreen(viewModel: LauncherViewModel, homePresses: Int, homeWasVisibl
                 },
                 folderMenu = { f ->
                     if (Keys.isAutoFolder(f.id)) listOf(
-                        MenuAction("Abrir", Icons.Default.Edit) { openDrawerFolderId = f.id },
+                        MenuAction("Abrir", Icons.Default.Edit) { openDrawerFolderWork = f.apps.firstOrNull()?.let { viewModel.appsByKey[it]?.isWork }; openDrawerFolderId = f.id },
                         MenuAction("Desactivar carpetas automáticas", Icons.Default.Close) { viewModel.disableAutoFolders() },
                     ) else listOf(
-                        MenuAction("Abrir y cambiar nombre", Icons.Default.Edit) { openDrawerFolderId = f.id },
+                        MenuAction("Abrir y cambiar nombre", Icons.Default.Edit) { openDrawerFolderWork = f.apps.firstOrNull()?.let { viewModel.appsByKey[it]?.isWork }; openDrawerFolderId = f.id },
                         MenuAction("Eliminar carpeta", Icons.Default.Close) { viewModel.deleteDrawerFolder(f.id) },
                     )
                 },
-                onOpenFolder = { openDrawerFolderId = it.id },
+                onOpenFolder = { f ->
+                    openDrawerFolderWork = f.apps.firstOrNull()?.let { viewModel.appsByKey[it]?.isWork }
+                    openDrawerFolderId = f.id
+                },
                 onWebSearch = { q ->
                     LauncherIntents.webSearch(context, q)
                     closeAll()
@@ -614,7 +619,7 @@ fun LauncherScreen(viewModel: LauncherViewModel, homePresses: Int, homeWasVisibl
                 onOpenFolder = { f ->
                     keyboard?.hide()
                     searchOpen = false
-                    if (viewModel.folders.containsKey(f.id)) openFolderId = f.id else openDrawerFolderId = f.id
+                    if (viewModel.folders.containsKey(f.id)) openFolderId = f.id else { openDrawerFolderWork = null; openDrawerFolderId = f.id }
                 },
                 onClose = { keyboard?.hide(); searchOpen = false },
             )
@@ -655,7 +660,10 @@ fun LauncherScreen(viewModel: LauncherViewModel, homePresses: Int, homeWasVisibl
         }
 
         // ----- Carpeta del cajón abierta -----
-        val drawerFolder = openDrawerFolderId?.let { allDrawerFolders[it] }
+        val drawerFolder = openDrawerFolderId?.let { allDrawerFolders[it] }?.let { f ->
+            val work = openDrawerFolderWork
+            if (work == null) f else f.copy(apps = f.apps.filter { viewModel.appsByKey[it]?.isWork == work })
+        }
         AnimatedVisibility(visible = drawerFolder != null, enter = fadeIn() + scaleIn(initialScale = 0.9f), exit = fadeOut() + scaleOut(targetScale = 0.9f)) {
             if (drawerFolder != null) {
                 FolderPopup(

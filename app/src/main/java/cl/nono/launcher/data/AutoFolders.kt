@@ -23,12 +23,18 @@ object AutoFolders {
 
     /** [excluded] = apps que sacaste a mano; [inManual] = apps que ya están en tus carpetas. */
     fun build(apps: List<AppInfo>, excluded: Set<String>, inManual: Set<String>): List<Folder> =
-        brands.mapNotNull { b ->
-            val keys = apps
-                .filter { !it.isShortcut && b.match(it.packageName) && it.key !in excluded && it.key !in inManual }
-                .map { it.key }
-            if (keys.size >= 2) Folder(Keys.AUTO_FOLDER_PREFIX + b.id, b.name, keys) else null
+        // Una carpeta por marca y por perfil: las de trabajo no se mezclan con las personales
+        listOf(false, true).flatMap { work ->
+            brands.mapNotNull { b ->
+                val keys = apps
+                    .filter { it.isWork == work && !it.isShortcut && b.match(it.packageName) && it.key !in excluded && it.key !in inManual }
+                    .map { it.key }
+                val id = Keys.AUTO_FOLDER_PREFIX + b.id + if (work) WORK_SUFFIX else ""
+                if (keys.size >= 2) Folder(id, b.name, keys) else null
+            }
         }
+
+    private const val WORK_SUFFIX = ":trabajo"
 
     /** Para las pruebas. */
     fun brandOf(packageName: String): String? = brands.firstOrNull { it.match(packageName) }?.name
