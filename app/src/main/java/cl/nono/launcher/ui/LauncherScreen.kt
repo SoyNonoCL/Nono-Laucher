@@ -105,6 +105,10 @@ fun LauncherScreen(viewModel: LauncherViewModel, homePresses: Int) {
     var renaming by remember { mutableStateOf<AppInfo?>(null) }
     var openDrawerFolderId by rememberSaveable { mutableStateOf<String?>(null) }
     var categoryFor by remember { mutableStateOf<AppInfo?>(null) }
+    var creatingFolder by remember { mutableStateOf(false) }
+    var creatingCategory by remember { mutableStateOf(false) }
+    var renamingCategory by remember { mutableStateOf<String?>(null) }
+    val allDrawerFolders = viewModel.drawerFolders + viewModel.autoFolders.associateBy { it.id }
     var iconFor by remember { mutableStateOf<AppInfo?>(null) }
     var galleryFor by remember { mutableStateOf<AppInfo?>(null) }
     val pickImage = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
@@ -351,8 +355,8 @@ fun LauncherScreen(viewModel: LauncherViewModel, homePresses: Int) {
                 MenuAction("Eliminar carpeta", Icons.Default.Close) { viewModel.removeAt(slot) },
             )
             else -> viewModel.appsByKey[key]?.let { app ->
-                listOf(rename(app),
-                        changeIcon(app), remove, appInfo(app), uninstall(app))
+                if (app.isShortcut) listOf(rename(app), changeIcon(app), remove, appInfo(app))
+                else listOf(rename(app), changeIcon(app), remove, appInfo(app), uninstall(app))
             } ?: emptyList()
         }
     }
@@ -466,7 +470,22 @@ fun LauncherScreen(viewModel: LauncherViewModel, homePresses: Int) {
         ) {
             AppDrawer(
                 apps = viewModel.apps,
-                folders = viewModel.drawerFolders,
+                folders = allDrawerFolders,
+                recentKeys = viewModel.recentKeys,
+                topKeys = viewModel.topKeys,
+                showSuggestions = viewModel.showSuggestions,
+                customCategories = viewModel.customCategories,
+                categoryMenu = { c ->
+                    listOf(
+                        MenuAction("Cambiar nombre", Icons.Default.Edit) { renamingCategory = c },
+                        MenuAction("Eliminar categoría", Icons.Default.Delete) { viewModel.deleteCategory(c) },
+                    )
+                },
+                drawerMenu = listOf(
+                    MenuAction("Nueva carpeta", Icons.Default.Add) { creatingFolder = true },
+                    MenuAction("Nueva categoría", Icons.Default.Star) { creatingCategory = true },
+                    MenuAction("Ajustes del cajón", Icons.Default.Settings) { LauncherIntents.drawerSettings(context) },
+                ),
                 appsByKey = viewModel.appsByKey,
                 columns = viewModel.drawerColumns,
                 style = drawerStyle,
@@ -487,7 +506,10 @@ fun LauncherScreen(viewModel: LauncherViewModel, homePresses: Int) {
                     )
                 },
                 folderMenu = { f ->
-                    listOf(
+                    if (Keys.isAutoFolder(f.id)) listOf(
+                        MenuAction("Abrir", Icons.Default.Edit) { openDrawerFolderId = f.id },
+                        MenuAction("Desactivar carpetas automáticas", Icons.Default.Close) { viewModel.disableAutoFolders() },
+                    ) else listOf(
                         MenuAction("Abrir y cambiar nombre", Icons.Default.Edit) { openDrawerFolderId = f.id },
                         MenuAction("Eliminar carpeta", Icons.Default.Close) { viewModel.deleteDrawerFolder(f.id) },
                     )
@@ -541,7 +563,7 @@ fun LauncherScreen(viewModel: LauncherViewModel, homePresses: Int) {
         }
 
         // ----- Carpeta del cajón abierta -----
-        val drawerFolder = openDrawerFolderId?.let { viewModel.drawerFolders[it] }
+        val drawerFolder = openDrawerFolderId?.let { allDrawerFolders[it] }
         AnimatedVisibility(visible = drawerFolder != null, enter = fadeIn() + scaleIn(initialScale = 0.9f), exit = fadeOut() + scaleOut(targetScale = 0.9f)) {
             if (drawerFolder != null) {
                 FolderPopup(
@@ -551,10 +573,12 @@ fun LauncherScreen(viewModel: LauncherViewModel, homePresses: Int) {
                     dragSource = DragSource.FromDrawer,
                     style = drawerStyle,
                     onLaunch = ::launch,
+                    editableName = !Keys.isAutoFolder(drawerFolder.id),
                     appMenu = { app ->
                         listOf(
                             MenuAction("Sacar de la carpeta", Icons.Default.Close) {
-                                viewModel.removeFromDrawerFolder(drawerFolder.id, app.key)
+                                if (Keys.isAutoFolder(drawerFolder.id)) viewModel.excludeFromAutoFolder(app.key)
+                                else viewModel.removeFromDrawerFolder(drawerFolder.id, app.key)
                             },
                             MenuAction("Añadir al escritorio", Icons.Default.Add) { viewModel.addToHome(app) },
                             rename(app),
@@ -696,8 +720,39 @@ fun LauncherScreen(viewModel: LauncherViewModel, homePresses: Int) {
     categoryFor?.let { app ->
         CategoryDialog(
             app = app,
+            customCategories = viewModel.customCategories,
             onPick = { viewModel.setCategory(app, it); categoryFor = null },
             onDismiss = { categoryFor = null },
+        )
+    }
+
+    if (creatingFolder) {
+        AppMultiPickerDialog(
+            title = "Nueva carpeta",
+            nameLabel = "Nombre de la carpeta",
+            apps = viewModel.apps,
+            confirm = "Crear",
+            onConfirm = { name, keys -> viewModel.createDrawerFolder(name, keys); creatingFolder = false },
+            onDismiss = { creatingFolder = false },
+        )
+    }
+    if (creatingCategory) {
+        AppMultiPickerDialog(
+            title = "Nueva categoría",
+            nameLabel = "Nombre de la categoría",
+            apps = viewModel.apps,
+            confirm = "Crear",
+            onConfirm = { name, keys -> viewModel.createCategory(name, keys); creatingCategory = false },
+            onDismiss = { creatingCategory = false },
+        )
+    }
+    renamingCategory?.let { c ->
+        NameDialog(
+            title = "Cambiar nombre de la categoría",
+            initial = c,
+            confirm = "Guardar",
+            onConfirm = { viewModel.renameCategory(c, it); renamingCategory = null },
+            onDismiss = { renamingCategory = null },
         )
     }
 

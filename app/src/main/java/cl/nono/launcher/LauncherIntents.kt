@@ -86,7 +86,11 @@ object LauncherIntents {
         start(context, detail ?: list, if (detail != null) list else null)
     }
 
-    fun nonoSettings(context: Context) = start(context, Intent(context, SettingsActivity::class.java))
+    fun nonoSettings(context: Context, page: String? = null) =
+        start(context, Intent(context, SettingsActivity::class.java).putExtra(SettingsActivity.EXTRA_PAGE, page))
+
+    /** Directo al submenú "Cajón de apps". */
+    fun drawerSettings(context: Context) = nonoSettings(context, "DRAWER")
 
     /** Pantalla del sistema para permitir que Nono instale sus actualizaciones. */
     fun allowInstallUpdates(context: Context) = start(

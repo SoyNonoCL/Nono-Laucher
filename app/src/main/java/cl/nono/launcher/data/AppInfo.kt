@@ -22,10 +22,18 @@ data class AppInfo(
     val category: String = AppCategories.OTHER,
     /** Categoría automática (para volver a ella). */
     val autoCategory: String = AppCategories.OTHER,
+    /** Si no es null, es un acceso directo fijado (no una app). */
+    val shortcutId: String? = null,
 ) {
+    val isShortcut: Boolean get() = shortcutId != null
+
     val isRenamed: Boolean get() = label != originalLabel
 
     /** Para buscar su cantidad de notificaciones (ver Badges). */
     val badgeKey: String
-        get() = if ('#' in key) packageName + "#" + key.substringAfterLast('#') else packageName
+        get() = when {
+            isShortcut -> ""    // los accesos directos no llevan globito
+            '#' in key -> packageName + "#" + key.substringAfterLast('#')
+            else -> packageName
+        }
 }

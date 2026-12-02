@@ -67,6 +67,7 @@ fun FolderPopup(
     onDismiss: () -> Unit,
     onDragStarted: () -> Unit,
     modifier: Modifier = Modifier,
+    editableName: Boolean = true,
 ) {
     val colors = MaterialTheme.colorScheme
     val focus = LocalFocusManager.current
@@ -105,6 +106,7 @@ fun FolderPopup(
                         onRename(it.ifBlank { "Carpeta" })
                     },
                     singleLine = true,
+                    readOnly = !editableName,
                     textStyle = MaterialTheme.typography.titleLarge.copy(
                         color = colors.onSurface,
                         textAlign = TextAlign.Center,
@@ -120,8 +122,8 @@ fun FolderPopup(
                         .widthIn(min = 40.dp, max = 240.dp)
                         .focusRequester(nameFocus),
                 )
-                Spacer(Modifier.width(6.dp))
-                Icon(
+                if (editableName) Spacer(Modifier.width(6.dp))
+                if (editableName) Icon(
                     imageVector = Icons.Default.Edit,
                     contentDescription = "Cambiar nombre",
                     tint = colors.onSurfaceVariant,

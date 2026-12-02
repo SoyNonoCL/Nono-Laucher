@@ -72,6 +72,18 @@
             android:label="Ajustes de Nono"
             android:theme="@style/Theme.Nono.Settings" />
 
+        <!-- Recibe los accesos directos que piden las apps (Chrome, Brave, Firefox, Edge…) -->
+        <activity
+            android:name=".PinShortcutActivity"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar">
+            <intent-filter>
+                <action android:name="android.content.pm.action.CONFIRM_PIN_SHORTCUT" />
+            </intent-filter>
+        </activity>
+
         <!-- Cuenta notificaciones para los globitos de los íconos -->
         <service
             android:name=".badges.BadgeService"

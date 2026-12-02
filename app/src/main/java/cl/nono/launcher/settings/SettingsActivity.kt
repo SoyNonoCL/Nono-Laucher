@@ -102,7 +102,11 @@ class SettingsActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         setContent {
             NonoTheme {
-                SettingsRoot(resumeTick = resumeTick, onExit = { finish() })
+                SettingsRoot(
+                    resumeTick = resumeTick,
+                    startPage = intent.getStringExtra(EXTRA_PAGE),
+                    onExit = { finish() },
+                )
             }
         }
     }
@@ -110,6 +114,10 @@ class SettingsActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         resumeTick++
+    }
+
+    companion object {
+        const val EXTRA_PAGE = "page"
     }
 }
 
@@ -121,12 +129,14 @@ private enum class Page(val title: String) {
 }
 
 @Composable
-private fun SettingsRoot(resumeTick: Int, onExit: () -> Unit) {
+private fun SettingsRoot(resumeTick: Int, startPage: String?, onExit: () -> Unit) {
     val context = LocalContext.current
     val prefs = remember { UserPrefs(context) }
-    var page by rememberSaveable { mutableStateOf(Page.MAIN) }
-    BackHandler(enabled = page != Page.MAIN) { page = Page.MAIN }
-    val back = { if (page == Page.MAIN) onExit() else page = Page.MAIN }
+    val first = remember { Page.entries.firstOrNull { it.name == startPage } ?: Page.MAIN }
+    var page by rememberSaveable { mutableStateOf(first) }
+    BackHandler(enabled = page != Page.MAIN && first == Page.MAIN) { page = Page.MAIN }
+    // Si entraste directo a un submenú (desde el cajón), "atrás" vuelve al cajón
+    val back = { if (page == Page.MAIN || first != Page.MAIN) onExit() else page = Page.MAIN }
 
     when (page) {
         Page.MAIN -> MainPage(prefs, resumeTick, onBack = back, open = { page = it })
@@ -386,6 +396,8 @@ private fun IconsPage(prefs: UserPrefs, onBack: () -> Unit) {
 private fun DrawerPage(prefs: UserPrefs, onBack: () -> Unit) {
     var cols by remember { mutableIntStateOf(prefs.drawerColumns) }
     var drawer by remember { mutableStateOf(prefs.appearance(UserPrefs.DRAWER)) }
+    var autoFolders by remember { mutableStateOf(prefs.autoFolders) }
+    var suggestions by remember { mutableStateOf(prefs.showSuggestions) }
     val icons = rememberPreviewIcons(remember { prefs.iconShape })
 
     PageScaffold(
@@ -396,6 +408,18 @@ private fun DrawerPage(prefs: UserPrefs, onBack: () -> Unit) {
     ) {
         SectionTitle("Distribución")
         SliderSetting("Columnas", cols, LauncherConfig.DRAWER_COLUMNS_RANGE) { cols = it; prefs.drawerColumns = it }
+        SectionTitle("Organización")
+        SwitchSetting("Carpetas automáticas por marca", autoFolders, "Google, Microsoft, Motorola y Meta") {
+            autoFolders = it; prefs.autoFolders = it
+        }
+        SwitchSetting("Recientes y más usadas", suggestions, "Arriba del cajón, según lo que abres desde Nono") {
+            suggestions = it; prefs.showSuggestions = it
+        }
+        if (prefs.autoFolderExcluded.isNotEmpty()) {
+            NavItem("Devolver apps a las carpetas automáticas", "Las que sacaste a mano vuelven a su carpeta", Icons.Default.Refresh) {
+                prefs.autoFolderExcluded = emptySet()
+            }
+        }
         SectionTitle("Íconos del cajón")
         AppearanceSettings(drawer) { drawer = it; prefs.setAppearance(UserPrefs.DRAWER, it) }
     }

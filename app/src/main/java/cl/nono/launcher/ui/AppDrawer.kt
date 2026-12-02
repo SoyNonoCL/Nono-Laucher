@@ -1,6 +1,8 @@
 package cl.nono.launcher.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -30,8 +32,8 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Clear
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -92,6 +94,12 @@ fun AppDrawer(
     drag: DragController,
     onDragStarted: () -> Unit,
     modifier: Modifier = Modifier,
+    recentKeys: List<String> = emptyList(),
+    topKeys: List<String> = emptyList(),
+    showSuggestions: Boolean = true,
+    customCategories: List<String> = emptyList(),
+    categoryMenu: (String) -> List<MenuAction> = { emptyList() },
+    drawerMenu: List<MenuAction> = emptyList(),
 ) {
     var query by rememberSaveable { mutableStateOf("") }
     var workTab by rememberSaveable { mutableStateOf(false) }
@@ -179,6 +187,7 @@ fun AppDrawer(
             )
         }
 
+        Row(Modifier.fillMaxWidth().padding(end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         TextField(
             value = query,
             onValueChange = { query = it },
@@ -204,8 +213,15 @@ fun AppDrawer(
                 focusedIndicatorColor = Color.Transparent,
                 unfocusedIndicatorColor = Color.Transparent,
             ),
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+            modifier = Modifier.weight(1f).padding(start = 16.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
         )
+            // Menú ⋮: nueva carpeta, nueva categoría, ajustes del cajón
+            var menuOpen by remember { mutableStateOf(false) }
+            Box {
+                IconButton(onClick = { menuOpen = true }) { Icon(Icons.Default.MoreVert, contentDescription = "Opciones del cajón") }
+                ActionMenu(expanded = menuOpen, onDismiss = { menuOpen = false }, actions = drawerMenu)
+            }
+        }
 
         if (!searching) {
             // Pestañas Personal / Trabajo (solo si hay perfil de trabajo)
@@ -251,14 +267,13 @@ fun AppDrawer(
                 modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
             ) {
                 item {
-                    FilterChip(selected = category == null, onClick = { category = null }, label = { Text("Todas") })
+                    CategoryChip("Todas", selected = category == null, menu = emptyList()) { category = null }
                 }
                 items(categories) { c ->
-                    FilterChip(
-                        selected = category == c,
-                        onClick = { category = if (category == c) null else c },
-                        label = { Text(c) },
-                    )
+                    // Las categorías tuyas se pueden renombrar o eliminar manteniéndolas presionadas
+                    CategoryChip(c, selected = category == c, menu = if (c in customCategories) categoryMenu(c) else emptyList()) {
+                        category = if (category == c) null else c
+                    }
                 }
             }
         }
@@ -273,6 +288,46 @@ fun AppDrawer(
                 .alpha(if (workTab && workPaused && !searching) 0.5f else 1f)
                 .nestedScroll(pullToClose),
         ) {
+            // Recientes y más usadas (solo en "Todas", sin buscar)
+            if (showSuggestions && !searching && category == null) {
+                val tabKeys = tabApps.associateBy { it.key }
+                val recent = recentKeys.mapNotNull { tabKeys[it] }.take(columns)
+                val top = topKeys.mapNotNull { tabKeys[it] }.filter { it !in recent }.take(columns)
+                listOf("Recientes" to recent, "Más usadas" to top).forEach { (title, list) ->
+                    if (list.isNotEmpty()) {
+                        item(span = { GridItemSpan(maxLineSpan) }, key = "h:$title") {
+                            Text(
+                                title,
+                                style = MaterialTheme.typography.labelLarge,
+                                color = colors.primary,
+                                modifier = Modifier.padding(start = 12.dp, top = 8.dp, bottom = 2.dp),
+                            )
+                        }
+                        items(list, key = { "$title:" + it.key }) { app ->
+                            DraggableItem(
+                                key = app.key,
+                                source = DragSource.FromDrawer,
+                                controller = drag,
+                                menu = menuFor(app),
+                                onTap = { onLaunch(app) },
+                                onDragStarted = onDragStarted,
+                                modifier = Modifier.padding(vertical = 4.dp),
+                            ) { AppVisual(app, style) }
+                        }
+                    }
+                }
+                if (recent.isNotEmpty() || top.isNotEmpty()) {
+                    item(span = { GridItemSpan(maxLineSpan) }, key = "h:todas") {
+                        Text(
+                            "Todas las apps",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = colors.primary,
+                            modifier = Modifier.padding(start = 12.dp, top = 12.dp, bottom = 2.dp),
+                        )
+                    }
+                }
+            }
+
             // Tus carpetas primero
             items(shownFolders, key = { "dfolder:" + it.id }) { folder ->
                 TapMenuItem(
@@ -328,6 +383,34 @@ fun AppDrawer(
             }
             item(span = { GridItemSpan(maxLineSpan) }) { Spacer(Modifier.height(24.dp)) }
         }
+    }
+}
+
+/** Chip de categoría; si tiene menú, se abre manteniéndolo presionado. */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+@Composable
+private fun CategoryChip(text: String, selected: Boolean, menu: List<MenuAction>, onClick: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    var open by remember { mutableStateOf(false) }
+    Box {
+        Box(
+            Modifier
+                .clip(RoundedCornerShape(8.dp))
+                .background(if (selected) colors.secondaryContainer else Color.Transparent)
+                .then(
+                    if (selected) Modifier
+                    else Modifier.border(1.dp, colors.outline, RoundedCornerShape(8.dp)),
+                )
+                .combinedClickable(onClick = onClick, onLongClick = { if (menu.isNotEmpty()) open = true })
+                .padding(horizontal = 14.dp, vertical = 8.dp),
+        ) {
+            Text(
+                text,
+                style = MaterialTheme.typography.labelLarge,
+                color = if (selected) colors.onSecondaryContainer else colors.onSurfaceVariant,
+            )
+        }
+        ActionMenu(expanded = open, onDismiss = { open = false }, actions = menu)
     }
 }
 

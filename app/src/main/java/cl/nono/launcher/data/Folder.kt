@@ -20,6 +20,15 @@ object Keys {
     fun folderId(key: String) = key.removePrefix(FOLDER_PREFIX)
     fun isSettings(key: String) = key == LauncherConfig.SETTINGS_KEY
     fun isApp(key: String) = !isFolder(key) && !isSettings(key)
+
+    /** Accesos directos fijados (por ejemplo, una página web desde Chrome). */
+    const val SHORTCUT_PREFIX = "shortcut:"
+    fun isShortcut(key: String) = key.startsWith(SHORTCUT_PREFIX)
+    fun shortcutKey(packageName: String, id: String, userSerial: Long) = "$SHORTCUT_PREFIX$packageName|$id|$userSerial"
+
+    /** Carpetas automáticas del cajón (Google, Microsoft…). */
+    const val AUTO_FOLDER_PREFIX = "auto:"
+    fun isAutoFolder(id: String) = id.startsWith(AUTO_FOLDER_PREFIX)
 }
 
 /** Una casilla del escritorio o del dock. */

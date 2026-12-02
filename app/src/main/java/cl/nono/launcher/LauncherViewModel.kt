@@ -11,6 +11,7 @@ import cl.nono.launcher.badges.Badges
 import cl.nono.launcher.data.AppCategories
 import cl.nono.launcher.data.AppInfo
 import cl.nono.launcher.data.AppRepository
+import cl.nono.launcher.data.AutoFolders
 import cl.nono.launcher.data.ORIGINAL_ICON
 import cl.nono.launcher.icons.CustomIcons
 import cl.nono.launcher.icons.IconPackManager
@@ -85,6 +86,26 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
     var drawerFolders by mutableStateOf(store.loadFolders(drawer = true))
         private set
 
+    /** Carpetas automáticas por marca (Google, Microsoft, Motorola, Meta). */
+    var autoFolders by mutableStateOf<List<Folder>>(emptyList())
+        private set
+
+    /** Accesos directos fijados (páginas web, etc.). Están en appsByKey pero no en el cajón. */
+    private var shortcuts: List<AppInfo> = emptyList()
+    private var rawShortcuts: List<AppInfo> = emptyList()
+
+    /** Categorías que creaste tú. */
+    var customCategories by mutableStateOf(prefs.customCategories)
+        private set
+
+    /** Apps abiertas hace poco y las que más abres (desde Nono). */
+    var recentKeys by mutableStateOf<List<String>>(emptyList())
+        private set
+    var topKeys by mutableStateOf<List<String>>(emptyList())
+        private set
+    var showSuggestions by mutableStateOf(prefs.showSuggestions)
+        private set
+
     // ---------- Perfil de trabajo ----------
 
     var hasWorkProfile by mutableStateOf(false)
@@ -156,7 +177,11 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         drawerAppearance = prefs.appearance(UserPrefs.DRAWER)
         drawerColumns = prefs.drawerColumns
         applyGridIfChanged()
+        showSuggestions = prefs.showSuggestions
         applyCustomizations()
+        refreshUsage()
+        // Accesos directos nuevos (de Chrome, Brave, etc.) → al escritorio
+        if (store.hasPendingPins()) refreshApps()
         // Cambiaste el pack, los temáticos o el fondo → volver a pintar los íconos
         val sig = iconSignatureNow()
         if (sig != iconSignature) {
@@ -192,8 +217,10 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
     fun refreshApps() {
         viewModelScope.launch {
             rawApps = repo.loadApps()
+            rawShortcuts = repo.loadShortcuts()
             applyCustomizations()
             refreshWorkState()
+            placePendingPins()
 
             // Primera vez que se abre: armar el dock con las apps básicas
             if (!store.isInitialized() && rawApps.isNotEmpty()) {
@@ -213,10 +240,37 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
     private fun applyCustomizations() {
         val labels = prefs.customLabels()
         val categories = prefs.categoryOverrides()
+        val valid = AppCategories.ALL.toSet() + prefs.customCategories
         apps = rawApps
-            .map { it.copy(label = labels[it.key] ?: it.originalLabel, category = categories[it.key]?.takeIf { c -> c in AppCategories.ALL } ?: it.autoCategory) }
+            .map { it.copy(label = labels[it.key] ?: it.originalLabel, category = categories[it.key]?.takeIf { c -> c in valid } ?: it.autoCategory) }
             .sortedWith { a, b -> collator.compare(a.label, b.label) }
-        appsByKey = apps.associateBy { it.key }
+        shortcuts = rawShortcuts.map { it.copy(label = labels[it.key] ?: it.originalLabel) }
+        appsByKey = (apps + shortcuts).associateBy { it.key }
+        customCategories = prefs.customCategories
+        rebuildAutoFolders()
+    }
+
+    private fun rebuildAutoFolders() {
+        autoFolders = if (!prefs.autoFolders) emptyList()
+        else AutoFolders.build(apps, prefs.autoFolderExcluded, drawerFolders.values.flatMap { it.apps }.toSet())
+    }
+
+    /** Pone en el escritorio los accesos directos que llegaron mientras estabas en otra app. */
+    private fun placePendingPins() {
+        val pending = store.takePendingPins()
+        if (pending.isEmpty()) return
+        edit {
+            for (key in pending) {
+                if (slotOf(key) != null) continue
+                findFreeCell(p)?.let { (pg, i) -> p[pg][i] = key }
+            }
+        }
+    }
+
+    private fun refreshUsage() {
+        val (counts, times) = prefs.usageStats()
+        recentKeys = times.entries.sortedByDescending { it.value }.map { it.key }.take(12)
+        topKeys = counts.entries.sortedByDescending { it.value }.map { it.key }.take(12)
     }
 
     private fun refreshWorkState() {
@@ -288,7 +342,11 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun edit(block: Layout.() -> Unit) {
         val l = Layout()
+        val before = shortcutKeys(l)
         l.block()
+        val after = shortcutKeys(l)
+        // Si quitaste un acceso directo del escritorio, se le avisa a Android que ya no está fijado
+        if (after != before && shortcuts.isNotEmpty()) repo.keepPinned(shortcuts, after)
         if (l.p != pages) { pages = l.p; store.savePages(l.p, grid.columns, grid.rows) }
         if (l.d != dock) { dock = l.d; store.saveDock(l.d) }
         if (l.f != folders) { folders = l.f.toMap(); store.saveFolders(folders) }
@@ -358,6 +416,9 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
             }
         }
     }
+
+    private fun shortcutKeys(l: Layout): Set<String> =
+        (l.p.flatten() + l.d + l.f.values.flatMap { it.apps }).filterNotNull().filter { Keys.isShortcut(it) }.toSet()
 
     /** Quitar lo que hay en una casilla (desde el menú). Si es carpeta, se elimina. */
     fun removeAt(slot: Slot) = edit {
@@ -473,6 +534,7 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
             drawerFolders = m.toMap()
             store.saveFolders(drawerFolders, drawer = true)
         }
+        rebuildAutoFolders()
     }
 
     /** Mete la app en una carpeta del cajón (existente o nueva). */
@@ -520,7 +582,9 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         if (appsByKey.isEmpty()) return
         val valid = appsByKey.keys
         // Si el perfil de trabajo está en pausa, sus apps pueden no aparecer: no las borramos
-        fun gone(k: String) = k !in valid && !(workPaused && k.contains('#'))
+        val shortcutsVisible = repo.canUseShortcuts()
+        fun gone(k: String) = k !in valid && !(workPaused && k.contains('#')) &&
+            !(Keys.isShortcut(k) && !shortcutsVisible)
         edit {
             for (folder in f.values.toList()) {
                 val ok = folder.apps.filterNot { gone(it) }
@@ -571,7 +635,11 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
 
     // ---------- Acciones sobre apps ----------
 
-    fun launch(app: AppInfo) = repo.launch(app)
+    fun launch(app: AppInfo) {
+        repo.launch(app)
+        prefs.recordLaunch(app.key)
+        refreshUsage()
+    }
     fun openAppInfo(app: AppInfo) = repo.openAppInfo(app)
     fun uninstall(app: AppInfo) = repo.uninstall(app)
 
@@ -612,9 +680,55 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         refreshApps()
     }
 
+    // ---------- Categorías propias ----------
+
+    fun createCategory(name: String, keys: Collection<String>) {
+        val clean = name.trim().takeIf { it.isNotEmpty() } ?: return
+        prefs.customCategories = prefs.customCategories + clean
+        keys.forEach { prefs.setCategory(it, clean) }
+        applyCustomizations()
+    }
+
+    fun renameCategory(old: String, new: String) {
+        val clean = new.trim().takeIf { it.isNotEmpty() && it != old } ?: return
+        prefs.categoryOverrides().filterValues { it == old }.keys.forEach { prefs.setCategory(it, clean) }
+        prefs.customCategories = prefs.customCategories.map { if (it == old) clean else it }
+        applyCustomizations()
+    }
+
+    fun deleteCategory(name: String) {
+        prefs.categoryOverrides().filterValues { it == name }.keys.forEach { prefs.setCategory(it, null) }
+        prefs.customCategories = prefs.customCategories - name
+        applyCustomizations()
+    }
+
+    // ---------- Carpetas del cajón: nuevas y automáticas ----------
+
+    fun createDrawerFolder(name: String, keys: Collection<String>) {
+        if (keys.isEmpty()) return
+        val id = UUID.randomUUID().toString().take(8)
+        editDrawerFolders {
+            for ((fid, f) in toMap()) this[fid] = f.copy(apps = f.apps.filterNot { it in keys })
+            this[id] = Folder(id, name.trim().ifEmpty { "Carpeta" }, keys.toList())
+        }
+        rebuildAutoFolders()
+    }
+
+    /** Saca una app de una carpeta automática (no vuelve a entrar sola). */
+    fun excludeFromAutoFolder(appKey: String) {
+        prefs.autoFolderExcluded = prefs.autoFolderExcluded + appKey
+        rebuildAutoFolders()
+    }
+
+    fun disableAutoFolders() {
+        prefs.autoFolders = false
+        rebuildAutoFolders()
+    }
+
     /** Cambia la categoría. null = automática. */
     fun setCategory(app: AppInfo, category: String?) {
         prefs.setCategory(app.key, category?.takeIf { it != app.autoCategory })
+        if (category != null && category !in AppCategories.ALL) prefs.customCategories = prefs.customCategories + category
         applyCustomizations()
     }
 

@@ -150,15 +150,84 @@ class AppRepository(private val context: Context, private val prefs: UserPrefs) 
         return info.getBadgedIcon(0).toBitmap(iconSizePx, iconSizePx).asImageBitmap()
     }
 
+    // ---------- Accesos directos fijados ----------
+
+    /** Solo el launcher predeterminado puede ver y abrir accesos directos. */
+    fun canUseShortcuts(): Boolean = runCatching { launcherApps.hasShortcutHostPermission() }.getOrDefault(false)
+
+    /** Accesos directos que pusiste en el escritorio (de Chrome, Brave, Firefox, Edge, etc.). */
+    suspend fun loadShortcuts(): List<AppInfo> = withContext(Dispatchers.IO) {
+        if (!canUseShortcuts()) return@withContext emptyList()
+        val shape = prefs.iconShape
+        val overrides = prefs.iconOverrides()
+        val dpi = context.resources.displayMetrics.densityDpi
+        val profiles = runCatching { launcherApps.profiles }.getOrDefault(listOf(me))
+        profiles.flatMap { user ->
+            val serial = userManager.getSerialNumberForUser(user)
+            val query = LauncherApps.ShortcutQuery().setQueryFlags(LauncherApps.ShortcutQuery.FLAG_MATCH_PINNED)
+            runCatching { launcherApps.getShortcuts(query, user) }.getOrNull().orEmpty().mapNotNull { sc ->
+                runCatching {
+                    val key = Keys.shortcutKey(sc.`package`, sc.id, serial)
+                    val label = (sc.shortLabel ?: sc.longLabel ?: sc.`package`).toString()
+                    val base = launcherApps.getShortcutIconDrawable(sc, dpi)
+                        ?: context.packageManager.getApplicationIcon(sc.`package`)
+                    val icon = overrides[key]?.takeIf { it.startsWith("file:") }
+                        ?.let { CustomIcons.load(it.removePrefix("file:")) }
+                        ?.let { if (shape == IconShape.SYSTEM) it else IconRenderer.mask(Bitmap.createScaledBitmap(it, iconSizePx, iconSizePx, true), shape) }
+                        ?: IconRenderer.render(base, shape, iconSizePx)
+                    AppInfo(
+                        key = key,
+                        label = label,
+                        originalLabel = label,
+                        packageName = sc.`package`,
+                        component = sc.activity ?: android.content.ComponentName(sc.`package`, "shortcut"),
+                        user = user,
+                        icon = context.packageManager.getUserBadgedIcon(icon.toDrawable(context.resources), user)
+                            .toBitmap(iconSizePx, iconSizePx).asImageBitmap(),
+                        isWork = user != me,
+                        shortcutId = sc.id,
+                    )
+                }.getOrNull()
+            }
+        }
+    }
+
+    /** Deja fijados solo estos accesos directos (los que quitaste del escritorio se sueltan). */
+    fun keepPinned(shortcuts: List<AppInfo>, keep: Set<String>) {
+        if (!canUseShortcuts()) return
+        shortcuts.groupBy { it.packageName to it.user }.forEach { (pkgUser, list) ->
+            val ids = list.filter { it.key in keep }.mapNotNull { it.shortcutId }
+            if (ids.size != list.size) runCatching { launcherApps.pinShortcuts(pkgUser.first, ids, pkgUser.second) }
+        }
+    }
+
     fun launch(app: AppInfo) {
-        runCatching { launcherApps.startMainActivity(app.component, app.user, null, null) }
+        runCatching {
+            val id = app.shortcutId
+            if (id != null) launcherApps.startShortcut(app.packageName, id, null, null, app.user)
+            else launcherApps.startMainActivity(app.component, app.user, null, null)
+        }.onFailure {
+            if (app.isShortcut) {
+                android.widget.Toast.makeText(context, "Este acceso directo ya no funciona", android.widget.Toast.LENGTH_SHORT).show()
+            }
+        }
     }
 
     fun openAppInfo(app: AppInfo) {
-        runCatching { launcherApps.startAppDetailsActivity(app.component, app.user, null, null) }
+        runCatching {
+            if (app.isShortcut) {
+                context.startActivity(
+                    Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${app.packageName}"))
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                )
+            } else {
+                launcherApps.startAppDetailsActivity(app.component, app.user, null, null)
+            }
+        }
     }
 
     fun uninstall(app: AppInfo) {
+        if (app.isShortcut) return
         // Las apps de trabajo se desinstalan desde su ficha (Android no deja hacerlo directo)
         if (app.isWork) {
             openAppInfo(app)

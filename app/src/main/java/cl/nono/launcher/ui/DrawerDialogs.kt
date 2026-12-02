@@ -8,6 +8,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -36,21 +38,155 @@ import cl.nono.launcher.data.Folder
 
 /** Elegir la categoría de una app (o volver a la automática). */
 @Composable
-fun CategoryDialog(app: AppInfo, onPick: (String?) -> Unit, onDismiss: () -> Unit) {
+fun CategoryDialog(
+    app: AppInfo,
+    customCategories: List<String>,
+    onPick: (String?) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var creating by remember { mutableStateOf(false) }
+    var newName by remember { mutableStateOf("") }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Categoría de ${app.label}") },
         text = {
-            Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) {
+            Column(Modifier.heightIn(max = 440.dp).verticalScroll(rememberScrollState())) {
                 OptionRow("Automática (${app.autoCategory})", selected = app.category == app.autoCategory) { onPick(null) }
+                if (customCategories.isNotEmpty()) {
+                    HorizontalDivider(Modifier.padding(vertical = 4.dp))
+                    Text("Tus categorías", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                    customCategories.forEach { c -> OptionRow(c, selected = app.category == c) { onPick(c) } }
+                }
                 HorizontalDivider(Modifier.padding(vertical = 4.dp))
                 AppCategories.ALL.forEach { c ->
                     OptionRow(c, selected = app.category == c && app.category != app.autoCategory) { onPick(c) }
                 }
+                HorizontalDivider(Modifier.padding(vertical = 4.dp))
+                if (creating) {
+                    OutlinedTextField(
+                        value = newName,
+                        onValueChange = { newName = it },
+                        singleLine = true,
+                        label = { Text("Nombre de la categoría nueva") },
+                        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                } else {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().clickable { creating = true }.padding(vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(Icons.Default.Add, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                        Spacer(Modifier.width(12.dp))
+                        Text("Categoría nueva", color = MaterialTheme.colorScheme.primary)
+                    }
+                }
             }
         },
-        confirmButton = { TextButton(onClick = onDismiss) { Text("Cerrar") } },
+        confirmButton = {
+            if (creating) TextButton(onClick = { if (newName.isNotBlank()) onPick(newName.trim()) }) { Text("Crear") }
+            else TextButton(onClick = onDismiss) { Text("Cerrar") }
+        },
     )
+}
+
+/** Pide un nombre (carpeta, categoría…). */
+@Composable
+fun NameDialog(title: String, initial: String, confirm: String, onConfirm: (String) -> Unit, onDismiss: () -> Unit) {
+    var text by remember { mutableStateOf(initial) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title) },
+        text = {
+            OutlinedTextField(
+                value = text,
+                onValueChange = { text = it },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+                modifier = Modifier.fillMaxWidth(),
+            )
+        },
+        confirmButton = { TextButton(onClick = { if (text.isNotBlank()) onConfirm(text.trim()) }) { Text(confirm) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancelar") } },
+    )
+}
+
+/**
+ * Crear carpeta o categoría: nombre + elegir varias apps de la lista (con buscador).
+ */
+@Composable
+fun AppMultiPickerDialog(
+    title: String,
+    nameLabel: String,
+    apps: List<AppInfo>,
+    confirm: String,
+    onConfirm: (name: String, keys: Set<String>) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var name by remember { mutableStateOf("") }
+    var query by remember { mutableStateOf("") }
+    var selected by remember { mutableStateOf(setOf<String>()) }
+    val shown = remember(apps, query) {
+        val q = query.trim().lowercase()
+        if (q.isEmpty()) apps else apps.filter { it.label.lowercase().contains(q) }
+    }
+    androidx.compose.ui.window.Dialog(
+        onDismissRequest = onDismiss,
+        properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false),
+    ) {
+        androidx.compose.material3.Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
+            Column(Modifier.fillMaxSize().padding(16.dp)) {
+                Text(title, style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(top = 24.dp, bottom = 8.dp))
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it },
+                    singleLine = true,
+                    label = { Text(nameLabel) },
+                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                OutlinedTextField(
+                    value = query,
+                    onValueChange = { query = it },
+                    singleLine = true,
+                    label = { Text("Buscar apps") },
+                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                )
+                Text(
+                    "${selected.size} seleccionadas",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.padding(vertical = 8.dp),
+                )
+                androidx.compose.foundation.lazy.LazyColumn(Modifier.weight(1f)) {
+                    items(shown.size) { i ->
+                        val app = shown[i]
+                        val checked = app.key in selected
+                        Row(
+                            Modifier.fillMaxWidth()
+                                .clickable { selected = if (checked) selected - app.key else selected + app.key }
+                                .padding(vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            androidx.compose.material3.Checkbox(checked = checked, onCheckedChange = {
+                                selected = if (checked) selected - app.key else selected + app.key
+                            })
+                            androidx.compose.foundation.Image(app.icon, null, Modifier.size(36.dp))
+                            Spacer(Modifier.width(12.dp))
+                            Text(app.label)
+                        }
+                    }
+                }
+                Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = androidx.compose.foundation.layout.Arrangement.End) {
+                    TextButton(onClick = onDismiss) { Text("Cancelar") }
+                    TextButton(
+                        enabled = name.isNotBlank() && selected.isNotEmpty(),
+                        onClick = { onConfirm(name.trim(), selected) },
+                    ) { Text(confirm) }
+                }
+            }
+        }
+    }
 }
 
 /** Meter una app en una carpeta del cajón (existente o nueva). */

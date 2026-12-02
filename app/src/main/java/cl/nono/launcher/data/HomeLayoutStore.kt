@@ -77,6 +77,21 @@ class HomeLayoutStore(context: Context) {
         prefs.edit().putString(if (drawer) KEY_DRAWER_FOLDERS else KEY_FOLDERS, obj.toString()).apply()
     }
 
+    // ---------- Accesos directos pendientes (los agrega PinShortcutActivity) ----------
+
+    fun addPendingPin(key: String) {
+        val set = prefs.getStringSet(KEY_PENDING_PINS, emptySet()).orEmpty() + key
+        prefs.edit().putStringSet(KEY_PENDING_PINS, set).commit()
+    }
+
+    fun hasPendingPins(): Boolean = prefs.getStringSet(KEY_PENDING_PINS, emptySet()).orEmpty().isNotEmpty()
+
+    fun takePendingPins(): List<String> {
+        val set = prefs.getStringSet(KEY_PENDING_PINS, emptySet()).orEmpty()
+        if (set.isNotEmpty()) prefs.edit().remove(KEY_PENDING_PINS).apply()
+        return set.toList()
+    }
+
     fun loadWidgets(): List<WidgetItem> {
         val raw = prefs.getString(KEY_WIDGETS, null) ?: return emptyList()
         return runCatching {
@@ -98,6 +113,7 @@ class HomeLayoutStore(context: Context) {
 
     private companion object {
         const val KEY_WIDGETS = "widgets"
+        const val KEY_PENDING_PINS = "pending_pins"
         const val KEY_INIT = "initialized"
         const val KEY_PAGES = "pages"
         const val KEY_DOCK = "dock"

@@ -13,6 +13,7 @@ class UserPrefs(context: Context) {
     private val labels = context.getSharedPreferences("labels", Context.MODE_PRIVATE)
     private val categories = context.getSharedPreferences("categories", Context.MODE_PRIVATE)
     private val icons = context.getSharedPreferences("icons", Context.MODE_PRIVATE)
+    private val usage = context.getSharedPreferences("usage", Context.MODE_PRIVATE)
 
     private fun bool(name: String, def: Boolean) = settings.getBoolean(name, def)
     private fun int(name: String, def: Int) = settings.getInt(name, def)
@@ -115,6 +116,48 @@ class UserPrefs(context: Context) {
     /** null = automática. */
     fun setCategory(key: String, category: String?) {
         categories.edit().apply { if (category == null) remove(key) else putString(key, category) }.apply()
+    }
+
+    // ---------- Cajón ----------
+
+    var autoFolders: Boolean
+        get() = bool("auto_folders", true)
+        set(value) = put("auto_folders", value)
+
+    var showSuggestions: Boolean
+        get() = bool("drawer_suggestions", true)
+        set(value) = put("drawer_suggestions", value)
+
+    /** Apps que sacaste de una carpeta automática. */
+    var autoFolderExcluded: Set<String>
+        get() = settings.getStringSet("auto_excluded", emptySet()).orEmpty()
+        set(value) = settings.edit().putStringSet("auto_excluded", value).apply()
+
+    /** Categorías que creaste tú. */
+    var customCategories: List<String>
+        get() = settings.getString("custom_categories", null)?.split('\n')?.filter { it.isNotBlank() }.orEmpty()
+        set(value) = settings.edit().putString("custom_categories", value.distinct().joinToString("\n")).apply()
+
+    // ---------- Uso (solo lo que abres desde Nono) ----------
+
+    fun recordLaunch(key: String) {
+        usage.edit()
+            .putInt("c:$key", usage.getInt("c:$key", 0) + 1)
+            .putLong("t:$key", System.currentTimeMillis())
+            .apply()
+    }
+
+    /** (key → veces abierta, key → última vez). */
+    fun usageStats(): Pair<Map<String, Int>, Map<String, Long>> {
+        val counts = HashMap<String, Int>()
+        val times = HashMap<String, Long>()
+        usage.all.forEach { (k, v) ->
+            when {
+                k.startsWith("c:") && v is Int -> counts[k.removePrefix("c:")] = v
+                k.startsWith("t:") && v is Long -> times[k.removePrefix("t:")] = v
+            }
+        }
+        return counts to times
     }
 
     // ---------- Íconos ----------
