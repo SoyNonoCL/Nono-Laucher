@@ -40,8 +40,11 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import cl.nono.launcher.Appearance
 import cl.nono.launcher.data.AppInfo
 import cl.nono.launcher.data.Folder
 import cl.nono.launcher.data.Keys
@@ -55,7 +58,31 @@ val WallpaperTextStyle = TextStyle(
     shadow = Shadow(Color.Black.copy(alpha = 0.6f), Offset(0f, 1f), 6f),
 )
 
-private val IconSize = 54.dp
+/**
+ * Cómo se dibuja un ícono: tamaño, texto, sombra, líneas, y si está sobre el
+ * fondo de pantalla (texto blanco) o sobre el cajón (texto del tema).
+ */
+data class IconStyle(
+    val iconSize: Dp = 54.dp,
+    val labelSize: TextUnit = 12.sp,
+    val showLabels: Boolean = true,
+    val shadow: Boolean = true,
+    val lines: Int = 1,
+    val onWallpaper: Boolean = true,
+) {
+    fun noLabel() = copy(showLabels = false)
+
+    companion object {
+        fun from(a: Appearance, onWallpaper: Boolean) = IconStyle(
+            iconSize = a.iconSize.dp,
+            labelSize = a.labelSize.sp,
+            showLabels = a.showLabels,
+            shadow = a.shadow,
+            lines = if (a.twoLines) 2 else 1,
+            onWallpaper = onWallpaper,
+        )
+    }
+}
 
 /** Menú emergente estilo Material You. */
 @Composable
@@ -80,62 +107,64 @@ fun ActionMenu(expanded: Boolean, onDismiss: () -> Unit, actions: List<MenuActio
 }
 
 @Composable
-private fun ItemLabel(text: String, onWallpaper: Boolean) {
-    Spacer(Modifier.height(6.dp))
+private fun ItemLabel(text: String, style: IconStyle) {
+    if (!style.showLabels) return
+    Spacer(Modifier.height(5.dp))
+    val color = if (style.onWallpaper) Color.White else MaterialTheme.colorScheme.onSurface
+    val shadowColor = if (style.onWallpaper) Color.Black.copy(alpha = 0.7f) else Color.Black.copy(alpha = 0.25f)
     Text(
         text = text,
-        maxLines = 1,
+        maxLines = style.lines,
+        minLines = style.lines,
         overflow = TextOverflow.Ellipsis,
         textAlign = TextAlign.Center,
-        style = if (onWallpaper) {
-            WallpaperTextStyle.copy(fontSize = 12.sp)
-        } else {
-            TextStyle(fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurface)
-        },
+        style = TextStyle(
+            color = color,
+            fontSize = style.labelSize,
+            lineHeight = style.labelSize * 1.15f,
+            shadow = if (style.shadow) Shadow(shadowColor, Offset(0f, 1f), 6f) else null,
+        ),
         modifier = Modifier.padding(horizontal = 2.dp),
     )
 }
 
-/**
- * Dibuja lo que haya en una casilla: app, carpeta o ícono de ajustes.
- * [onWallpaper] = true en el escritorio (texto blanco con sombra).
- */
+/** Dibuja lo que haya en una casilla: app, carpeta o ícono de ajustes. */
 @Composable
 fun ItemVisual(
     key: String,
     appsByKey: Map<String, AppInfo>,
     folders: Map<String, Folder>,
-    showLabel: Boolean,
-    onWallpaper: Boolean = true,
+    style: IconStyle,
 ) {
     when {
-        Keys.isSettings(key) -> SettingsVisual(showLabel, onWallpaper)
-        Keys.isFolder(key) -> folders[Keys.folderId(key)]?.let { FolderVisual(it, appsByKey, showLabel, onWallpaper) }
-        else -> appsByKey[key]?.let { AppVisual(it, showLabel, onWallpaper) }
+        Keys.isSettings(key) -> SettingsVisual(style)
+        Keys.isFolder(key) -> folders[Keys.folderId(key)]?.let { FolderVisual(it, appsByKey, style) }
+        else -> appsByKey[key]?.let { AppVisual(it, style) }
     }
 }
 
 @Composable
-fun AppVisual(app: AppInfo, showLabel: Boolean, onWallpaper: Boolean) {
+fun AppVisual(app: AppInfo, style: IconStyle) {
     Column(
-        modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
+        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Image(bitmap = app.icon, contentDescription = app.label, modifier = Modifier.size(IconSize))
-        if (showLabel) ItemLabel(app.label, onWallpaper)
+        Image(bitmap = app.icon, contentDescription = app.label, modifier = Modifier.size(style.iconSize))
+        ItemLabel(app.label, style)
     }
 }
 
 /** Carpeta estilo Pixel: círculo con hasta 4 íconos chiquitos. */
 @Composable
-fun FolderVisual(folder: Folder, appsByKey: Map<String, AppInfo>, showLabel: Boolean, onWallpaper: Boolean) {
-    val bg = if (onWallpaper) Color.White.copy(alpha = 0.3f) else MaterialTheme.colorScheme.surfaceContainerHighest
+fun FolderVisual(folder: Folder, appsByKey: Map<String, AppInfo>, style: IconStyle) {
+    val bg = if (style.onWallpaper) Color.White.copy(alpha = 0.3f) else MaterialTheme.colorScheme.surfaceContainerHighest
+    val mini = style.iconSize * 0.35f
     Column(
-        modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
+        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Box(
-            modifier = Modifier.size(IconSize).clip(CircleShape).background(bg),
+            modifier = Modifier.size(style.iconSize).clip(CircleShape).background(bg),
             contentAlignment = Alignment.Center,
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -144,39 +173,66 @@ fun FolderVisual(folder: Folder, appsByKey: Map<String, AppInfo>, showLabel: Boo
                         for (col in 0..1) {
                             val app = folder.apps.getOrNull(row * 2 + col)?.let { appsByKey[it] }
                             if (app != null) {
-                                Image(app.icon, contentDescription = null, modifier = Modifier.size(19.dp))
+                                Image(app.icon, contentDescription = null, modifier = Modifier.size(mini))
                             } else {
-                                Spacer(Modifier.size(19.dp))
+                                Spacer(Modifier.size(mini))
                             }
                         }
                     }
                 }
             }
         }
-        if (showLabel) ItemLabel(folder.name, onWallpaper)
+        ItemLabel(folder.name, style)
     }
 }
 
 /** Ícono de "Ajustes de Nono". */
 @Composable
-fun SettingsVisual(showLabel: Boolean, onWallpaper: Boolean) {
+fun SettingsVisual(style: IconStyle) {
     val colors = MaterialTheme.colorScheme
     Column(
-        modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
+        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Box(
-            modifier = Modifier.size(IconSize).clip(CircleShape).background(colors.primaryContainer),
+            modifier = Modifier.size(style.iconSize).clip(CircleShape).background(colors.primaryContainer),
             contentAlignment = Alignment.Center,
         ) {
             Icon(
                 imageVector = Icons.Default.Settings,
                 contentDescription = "Ajustes de Nono",
                 tint = colors.onPrimaryContainer,
-                modifier = Modifier.size(28.dp),
+                modifier = Modifier.size(style.iconSize * 0.5f),
             )
         }
-        if (showLabel) ItemLabel("Ajustes", onWallpaper)
+        ItemLabel("Ajustes", style)
+    }
+}
+
+/** Elemento que se toca y tiene menú, pero no se arrastra (carpetas del cajón). */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+fun TapMenuItem(
+    menu: List<MenuAction>,
+    onTap: () -> Unit,
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit,
+) {
+    var menuOpen by remember { mutableStateOf(false) }
+    val haptic = LocalHapticFeedback.current
+    Box(
+        modifier
+            .clip(RoundedCornerShape(16.dp))
+            .combinedClickable(
+                onClick = onTap,
+                onLongClick = {
+                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                    menuOpen = true
+                },
+            ),
+    ) {
+        content()
+        ActionMenu(expanded = menuOpen, onDismiss = { menuOpen = false }, actions = menu)
     }
 }
 

@@ -1,13 +1,13 @@
 package cl.nono.launcher.data
 
 import android.content.Context
-import cl.nono.launcher.LauncherConfig
 import org.json.JSONArray
 import org.json.JSONObject
 
 /**
- * Guarda en el teléfono qué app va en cada casilla del escritorio y del dock.
- * Cada casilla tiene la "key" de una app, o null si está vacía.
+ * Guarda en el teléfono qué va en cada casilla del escritorio y del dock,
+ * las carpetas del escritorio y las carpetas del cajón.
+ * Cada casilla tiene una "key" (app, carpeta o ajustes), o null si está vacía.
  */
 class HomeLayoutStore(context: Context) {
 
@@ -16,45 +16,44 @@ class HomeLayoutStore(context: Context) {
     fun isInitialized(): Boolean = prefs.getBoolean(KEY_INIT, false)
     fun setInitialized() = prefs.edit().putBoolean(KEY_INIT, true).apply()
 
+    /** Columnas y filas con que se guardó el escritorio (las versiones antiguas eran 5×5). */
+    fun savedDims(): Pair<Int, Int> = prefs.getInt(KEY_COLS, 5) to prefs.getInt(KEY_ROWS, 5)
+
+    /** Páginas tal como están guardadas (cualquier tamaño). */
     fun loadPages(): List<List<String?>> {
-        val cells = LauncherConfig.CELLS_PER_PAGE
-        val result = List(LauncherConfig.HOME_PAGES) { MutableList<String?>(cells) { null } }
-        val raw = prefs.getString(KEY_PAGES, null) ?: return result
-        runCatching {
+        val raw = prefs.getString(KEY_PAGES, null) ?: return emptyList()
+        return runCatching {
             val pages = JSONArray(raw)
-            for (p in 0 until minOf(pages.length(), result.size)) {
+            (0 until pages.length()).map { p ->
                 val page = pages.getJSONArray(p)
-                for (i in 0 until minOf(page.length(), cells)) {
-                    result[p][i] = page.optString(i).ifEmpty { null }
-                }
+                (0 until page.length()).map { i -> page.optString(i).ifEmpty { null } }
             }
-        }
-        return result
+        }.getOrDefault(emptyList())
     }
 
-    fun savePages(pages: List<List<String?>>) {
+    fun savePages(pages: List<List<String?>>, columns: Int, rows: Int) {
         val json = JSONArray(pages.map { page -> JSONArray(page.map { it ?: "" }) })
-        prefs.edit().putString(KEY_PAGES, json.toString()).apply()
+        prefs.edit()
+            .putString(KEY_PAGES, json.toString())
+            .putInt(KEY_COLS, columns)
+            .putInt(KEY_ROWS, rows)
+            .apply()
     }
 
     fun loadDock(): List<String?> {
-        val result = MutableList<String?>(LauncherConfig.DOCK_SIZE) { null }
-        val raw = prefs.getString(KEY_DOCK, null) ?: return result
-        runCatching {
+        val raw = prefs.getString(KEY_DOCK, null) ?: return emptyList()
+        return runCatching {
             val dock = JSONArray(raw)
-            for (i in 0 until minOf(dock.length(), result.size)) {
-                result[i] = dock.optString(i).ifEmpty { null }
-            }
-        }
-        return result
+            (0 until dock.length()).map { dock.optString(it).ifEmpty { null } }
+        }.getOrDefault(emptyList())
     }
 
     fun saveDock(dock: List<String?>) {
         prefs.edit().putString(KEY_DOCK, JSONArray(dock.map { it ?: "" }).toString()).apply()
     }
 
-    fun loadFolders(): Map<String, Folder> {
-        val raw = prefs.getString(KEY_FOLDERS, null) ?: return emptyMap()
+    fun loadFolders(drawer: Boolean = false): Map<String, Folder> {
+        val raw = prefs.getString(if (drawer) KEY_DRAWER_FOLDERS else KEY_FOLDERS, null) ?: return emptyMap()
         return runCatching {
             val obj = JSONObject(raw)
             obj.keys().asSequence().associateWith { id ->
@@ -69,12 +68,12 @@ class HomeLayoutStore(context: Context) {
         }.getOrDefault(emptyMap())
     }
 
-    fun saveFolders(folders: Map<String, Folder>) {
+    fun saveFolders(folders: Map<String, Folder>, drawer: Boolean = false) {
         val obj = JSONObject()
         folders.forEach { (id, f) ->
             obj.put(id, JSONObject().put("name", f.name).put("apps", JSONArray(f.apps)))
         }
-        prefs.edit().putString(KEY_FOLDERS, obj.toString()).apply()
+        prefs.edit().putString(if (drawer) KEY_DRAWER_FOLDERS else KEY_FOLDERS, obj.toString()).apply()
     }
 
     private companion object {
@@ -82,5 +81,8 @@ class HomeLayoutStore(context: Context) {
         const val KEY_PAGES = "pages"
         const val KEY_DOCK = "dock"
         const val KEY_FOLDERS = "folders"
+        const val KEY_DRAWER_FOLDERS = "drawer_folders"
+        const val KEY_COLS = "layout_cols"
+        const val KEY_ROWS = "layout_rows"
     }
 }

@@ -12,6 +12,7 @@ import cl.nono.launcher.data.AppRepository
 import cl.nono.launcher.data.DragSource
 import cl.nono.launcher.data.DropTarget
 import cl.nono.launcher.data.Folder
+import cl.nono.launcher.data.GridReflow
 import cl.nono.launcher.data.HomeLayoutStore
 import cl.nono.launcher.data.Keys
 import cl.nono.launcher.data.Slot
@@ -20,14 +21,15 @@ import cl.nono.launcher.update.UpdateController
 import cl.nono.launcher.update.UpdateState
 import cl.nono.launcher.weather.Weather
 import cl.nono.launcher.weather.WeatherRepository
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.text.Collator
 import java.util.Locale
 import java.util.UUID
 
 /**
- * El "cerebro" del launcher: guarda el estado (apps, escritorio, dock, carpetas, clima)
- * y las acciones que se pueden hacer. La interfaz solo lee de aquí.
+ * El "cerebro" del launcher: guarda el estado (apps, escritorio, dock, carpetas,
+ * apariencia, perfil de trabajo, clima) y las acciones. La interfaz solo lee de aquí.
  */
 class LauncherViewModel(app: Application) : AndroidViewModel(app) {
 
@@ -36,46 +38,79 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
     private val prefs = UserPrefs(app)
     private val collator = Collator.getInstance(Locale.getDefault())
 
-    /** Apps tal como vienen del sistema (sin nombres personalizados). */
+    /** Apps tal como vienen del sistema (sin nombres ni categorías personalizadas). */
     private var rawApps: List<AppInfo> = emptyList()
 
-    /** Todas las apps (para el cajón), con tus nombres y en orden alfabético. */
+    /** Todas las apps (ambos perfiles), con tus nombres y en orden alfabético. */
     var apps by mutableStateOf<List<AppInfo>>(emptyList())
         private set
 
     var appsByKey by mutableStateOf<Map<String, AppInfo>>(emptyMap())
         private set
 
-    var pages by mutableStateOf(store.loadPages())
+    // ---------- Distribución y apariencia ----------
+
+    var grid by mutableStateOf(prefs.gridSpec)
+        private set
+    var drawerColumns by mutableStateOf(prefs.drawerColumns)
+        private set
+    var homeAppearance by mutableStateOf(prefs.appearance(UserPrefs.HOME))
+        private set
+    var drawerAppearance by mutableStateOf(prefs.appearance(UserPrefs.DRAWER))
         private set
 
-    var dock by mutableStateOf(store.loadDock())
+    var pages by mutableStateOf<List<List<String?>>>(emptyList())
+        private set
+    var dock by mutableStateOf<List<String?>>(emptyList())
         private set
 
-    /** id de carpeta → carpeta. */
+    /** Carpetas del escritorio/dock: id → carpeta. */
     var folders by mutableStateOf(store.loadFolders())
         private set
 
+    /** Carpetas del cajón: id → carpeta. */
+    var drawerFolders by mutableStateOf(store.loadFolders(drawer = true))
+        private set
+
+    // ---------- Perfil de trabajo ----------
+
+    var hasWorkProfile by mutableStateOf(false)
+        private set
+    var workPaused by mutableStateOf(false)
+        private set
+
+    // ---------- Clima ----------
+
     var weather by mutableStateOf<Weather?>(null)
         private set
-
     var weatherEnabled by mutableStateOf(prefs.weatherEnabled)
         private set
-
     private var lastWeatherFetch = 0L
 
-    private val changesCallback = repo.registerChanges { refreshApps() }
+    private val unregisterChanges = repo.registerChanges { refreshApps() }
 
     init {
-        freeReservedRow()
+        // Carga el escritorio y lo ajusta a la grilla elegida (también mueve
+        // lo que hubiera en la fila de "De un vistazo")
+        val (cols, _) = store.savedDims()
+        val (p, d) = GridReflow.reflow(store.loadPages(), cols, store.loadDock(), grid)
+        pages = p
+        dock = d
+        store.savePages(p, grid.columns, grid.rows)
+        store.saveDock(d)
         refreshApps()
     }
 
     /** Cada vez que vuelves a la pantalla de inicio. */
     fun onResume() {
         weatherEnabled = prefs.weatherEnabled
-        applyLabels()
+        homeAppearance = prefs.appearance(UserPrefs.HOME)
+        drawerAppearance = prefs.appearance(UserPrefs.DRAWER)
+        drawerColumns = prefs.drawerColumns
+        applyGridIfChanged()
+        applyCustomizations()
         addSettingsIconOnce()   // por si lo pediste de nuevo desde Ajustes de Nono
+        refreshWorkState()
         refreshWeather(force = false)
         val app = getApplication<Application>()
         if (UpdateController.state.value is UpdateState.NeedsPermission &&
@@ -87,15 +122,30 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** Si cambiaste la grilla en Ajustes de Nono, reacomoda los íconos. */
+    private fun applyGridIfChanged() {
+        val spec = prefs.gridSpec
+        if (spec == grid) return
+        val (p, d) = GridReflow.reflow(pages, grid.columns, dock, spec)
+        grid = spec
+        pages = p
+        dock = d
+        store.savePages(p, spec.columns, spec.rows)
+        store.saveDock(d)
+    }
+
     fun refreshApps() {
         viewModelScope.launch {
             rawApps = repo.loadApps()
-            applyLabels()
+            applyCustomizations()
+            refreshWorkState()
 
             // Primera vez que se abre: armar el dock con las apps básicas
             if (!store.isInitialized() && rawApps.isNotEmpty()) {
-                dock = repo.defaultDock(rawApps, LauncherConfig.DOCK_SIZE)
-                store.saveDock(dock)
+                edit {
+                    val defaults = repo.defaultDock(rawApps, grid.dockSize)
+                    for (i in d.indices) d[i] = defaults.getOrNull(i)
+                }
                 store.setInitialized()
             }
             addSettingsIconOnce()
@@ -103,12 +153,31 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    private fun applyLabels() {
+    /** Aplica tus nombres y categorías, y ordena alfabéticamente. */
+    private fun applyCustomizations() {
         val labels = prefs.customLabels()
+        val categories = prefs.categoryOverrides()
         apps = rawApps
-            .map { it.copy(label = labels[it.key] ?: it.originalLabel) }
+            .map { it.copy(label = labels[it.key] ?: it.originalLabel, category = categories[it.key] ?: it.autoCategory) }
             .sortedWith { a, b -> collator.compare(a.label, b.label) }
         appsByKey = apps.associateBy { it.key }
+    }
+
+    private fun refreshWorkState() {
+        hasWorkProfile = repo.workProfile() != null
+        workPaused = repo.isWorkPaused()
+    }
+
+    fun changeWorkPaused(paused: Boolean) {
+        if (!repo.setWorkPaused(paused)) {
+            toast("No se pudo. Nono debe ser tu pantalla de inicio predeterminada")
+            return
+        }
+        viewModelScope.launch {
+            delay(800)
+            refreshWorkState()
+            refreshApps()
+        }
     }
 
     // =====================================================================
@@ -122,14 +191,14 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         val f: MutableMap<String, Folder> = folders.toMutableMap()
 
         operator fun get(slot: Slot): String? = when (slot) {
-            is Slot.Home -> p[slot.page][slot.index]
-            is Slot.Dock -> d[slot.index]
+            is Slot.Home -> p.getOrNull(slot.page)?.getOrNull(slot.index)
+            is Slot.Dock -> d.getOrNull(slot.index)
         }
 
         operator fun set(slot: Slot, value: String?) {
             when (slot) {
-                is Slot.Home -> p[slot.page][slot.index] = value
-                is Slot.Dock -> d[slot.index] = value
+                is Slot.Home -> if (slot.page in p.indices && slot.index in p[slot.page].indices) p[slot.page][slot.index] = value
+                is Slot.Dock -> if (slot.index in d.indices) d[slot.index] = value
             }
         }
 
@@ -164,7 +233,7 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
     private fun edit(block: Layout.() -> Unit) {
         val l = Layout()
         l.block()
-        if (l.p != pages) { pages = l.p; store.savePages(l.p) }
+        if (l.p != pages) { pages = l.p; store.savePages(l.p, grid.columns, grid.rows) }
         if (l.d != dock) { dock = l.d; store.saveDock(l.d) }
         if (l.f != folders) { folders = l.f.toMap(); store.saveFolders(folders) }
     }
@@ -193,7 +262,7 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
 
             is DropTarget.ToSlot -> edit {
                 val slot = target.slot
-                if (slot is Slot.Home && LauncherConfig.isReserved(slot.page, slot.index)) return@edit
+                if (slot is Slot.Home && grid.isReserved(slot.page, slot.index)) return@edit
                 if (source is DragSource.FromSlot && source.slot == slot) return@edit
                 val existing = this[slot]
 
@@ -220,12 +289,10 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
                     Keys.isApp(key) && Keys.isApp(existing) -> {
                         if (existing == key) return@edit
                         removeFromSource()
-                        // si sacarlo de su carpeta movió cosas, volvemos a leer la casilla
                         val stillThere = this[slot] ?: run { this[slot] = key; return@edit }
                         this[slot] = newFolder(listOf(stillThere, key)).key
                     }
                     source is DragSource.FromSlot -> {
-                        // Intercambiar lugares
                         this[source.slot] = existing
                         this[slot] = key
                     }
@@ -249,6 +316,47 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         f[folderId] = folder.copy(name = name)
     }
 
+    // =====================================================================
+    //  Carpetas del cajón
+    // =====================================================================
+
+    private fun editDrawerFolders(block: MutableMap<String, Folder>.() -> Unit) {
+        val m = drawerFolders.toMutableMap()
+        m.block()
+        // Una app vive en una sola carpeta del cajón; carpetas vacías se borran
+        m.values.removeAll { it.apps.isEmpty() }
+        if (m != drawerFolders) {
+            drawerFolders = m.toMap()
+            store.saveFolders(drawerFolders, drawer = true)
+        }
+    }
+
+    /** Mete la app en una carpeta del cajón (existente o nueva). */
+    fun addToDrawerFolder(app: AppInfo, folderId: String?, newName: String?) = editDrawerFolders {
+        for ((id, f) in toMap()) if (app.key in f.apps) this[id] = f.copy(apps = f.apps - app.key)
+        if (folderId != null) {
+            val f = this[folderId] ?: return@editDrawerFolders
+            this[folderId] = f.copy(apps = f.apps + app.key)
+        } else {
+            val id = UUID.randomUUID().toString().take(8)
+            this[id] = Folder(id, newName?.trim().takeUnless { it.isNullOrEmpty() } ?: "Carpeta", listOf(app.key))
+        }
+    }
+
+    fun removeFromDrawerFolder(folderId: String, appKey: String) = editDrawerFolders {
+        val f = this[folderId] ?: return@editDrawerFolders
+        this[folderId] = f.copy(apps = f.apps - appKey)
+    }
+
+    fun renameDrawerFolder(folderId: String, name: String) = editDrawerFolders {
+        val f = this[folderId] ?: return@editDrawerFolders
+        this[folderId] = f.copy(name = name)
+    }
+
+    fun deleteDrawerFolder(folderId: String) = editDrawerFolders { remove(folderId) }
+
+    // =====================================================================
+
     /**
      * Pone el ícono de ajustes en el último espacio libre del dock (solo una vez:
      * si lo quitas, no vuelve solo; se recupera desde Ajustes de Nono).
@@ -267,9 +375,11 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
     private fun removeUninstalled() {
         if (appsByKey.isEmpty()) return
         val valid = appsByKey.keys
+        // Si el perfil de trabajo está en pausa, sus apps pueden no aparecer: no las borramos
+        fun gone(k: String) = k !in valid && !(workPaused && k.contains('#'))
         edit {
             for (folder in f.values.toList()) {
-                val ok = folder.apps.filter { it in valid }
+                val ok = folder.apps.filterNot { gone(it) }
                 if (ok == folder.apps) continue
                 if (ok.size >= 2) {
                     f[folder.id] = folder.copy(apps = ok)
@@ -281,37 +391,20 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
             fun keep(k: String) = when {
                 Keys.isSettings(k) -> true
                 Keys.isFolder(k) -> Keys.folderId(k) in f
-                else -> k in valid
+                else -> !gone(k)
             }
             for (page in p) for (i in page.indices) page[i]?.let { if (!keep(it)) page[i] = null }
             for (i in d.indices) d[i]?.let { if (!keep(it)) d[i] = null }
-            // carpetas que ya no están en ninguna casilla
             f.keys.retainAll { id -> slotOf(Keys.FOLDER_PREFIX + id) != null }
         }
-    }
-
-    /**
-     * La fila de arriba de la primera pantalla es para "De un vistazo".
-     * Si tenías íconos ahí (versión anterior), se mueven a una casilla libre.
-     */
-    private fun freeReservedRow() {
-        val grid = pages.map { it.toMutableList() }
-        var changed = false
-        for (i in 0 until LauncherConfig.GRID_COLUMNS) {
-            val key = grid[0][i] ?: continue
-            grid[0][i] = null
-            changed = true
-            findFreeCell(grid)?.let { (p, idx) -> grid[p][idx] = key }
-        }
-        if (changed) {
-            pages = grid
-            store.savePages(grid)
+        editDrawerFolders {
+            for ((id, f) in toMap()) this[id] = f.copy(apps = f.apps.filterNot { gone(it) })
         }
     }
 
     private fun findFreeCell(grid: List<List<String?>>): Pair<Int, Int>? {
         for ((p, page) in grid.withIndex()) {
-            val idx = page.indices.firstOrNull { page[it] == null && !LauncherConfig.isReserved(p, it) }
+            val idx = page.indices.firstOrNull { page[it] == null && !this.grid.isReserved(p, it) }
             if (idx != null) return p to idx
         }
         return null
@@ -342,7 +435,13 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
     fun rename(app: AppInfo, newLabel: String?) {
         val clean = newLabel?.trim()?.takeIf { it.isNotEmpty() && it != app.originalLabel }
         prefs.setCustomLabel(app.key, clean)
-        applyLabels()
+        applyCustomizations()
+    }
+
+    /** Cambia la categoría. null = automática. */
+    fun setCategory(app: AppInfo, category: String?) {
+        prefs.setCategory(app.key, category?.takeIf { it != app.autoCategory })
+        applyCustomizations()
     }
 
     // ---------- Añadir desde el menú del cajón ----------
@@ -381,6 +480,6 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     override fun onCleared() {
-        repo.unregister(changesCallback)
+        unregisterChanges()
     }
 }

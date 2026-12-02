@@ -9,6 +9,14 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.material3.Slider
+import androidx.compose.ui.Alignment
+import cl.nono.launcher.Appearance
+import cl.nono.launcher.GridSpec
+import cl.nono.launcher.LauncherConfig
+import kotlin.math.roundToInt
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
@@ -86,6 +94,13 @@ private fun SettingsScreen(resumeTick: Int, onBack: () -> Unit) {
     var autoUpdate by remember { mutableStateOf(prefs.autoUpdate) }
     var weatherOn by remember { mutableStateOf(prefs.weatherEnabled) }
     var confirmReset by remember { mutableStateOf(false) }
+    var grid by remember { mutableStateOf(prefs.gridSpec) }
+    var drawerCols by remember { mutableIntStateOf(prefs.drawerColumns) }
+    var home by remember { mutableStateOf(prefs.appearance(UserPrefs.HOME)) }
+    var drawer by remember { mutableStateOf(prefs.appearance(UserPrefs.DRAWER)) }
+    fun saveGrid(g: GridSpec) { grid = g; prefs.gridSpec = g }
+    fun saveHome(a: Appearance) { home = a; prefs.setAppearance(UserPrefs.HOME, a) }
+    fun saveDrawer(a: Appearance) { drawer = a; prefs.setAppearance(UserPrefs.DRAWER, a) }
     val canInstall = remember(resumeTick) { context.packageManager.canRequestPackageInstalls() }
     val update by UpdateController.state.collectAsState()
     val scroll = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
@@ -155,6 +170,28 @@ private fun SettingsScreen(resumeTick: Int, onBack: () -> Unit) {
                 )
             }
 
+            SectionTitle("Distribución del escritorio")
+            SliderSetting("Columnas", grid.columns, LauncherConfig.COLUMNS_RANGE) { saveGrid(grid.copy(columns = it)) }
+            SliderSetting("Filas", grid.rows, LauncherConfig.ROWS_RANGE) { saveGrid(grid.copy(rows = it)) }
+            SliderSetting("Pantallas", grid.pages, LauncherConfig.PAGES_RANGE) { saveGrid(grid.copy(pages = it)) }
+            SliderSetting("Íconos en el dock", grid.dockSize, LauncherConfig.DOCK_RANGE) { saveGrid(grid.copy(dockSize = it)) }
+            Text(
+                "Si achicas la grilla, los íconos que no caben pasan a la primera casilla libre.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 16.dp),
+            )
+
+            SectionTitle("Íconos del escritorio")
+            AppearanceSettings(home, ::saveHome)
+
+            SectionTitle("Cajón de apps")
+            SliderSetting("Columnas", drawerCols, LauncherConfig.DRAWER_COLUMNS_RANGE) {
+                drawerCols = it
+                prefs.drawerColumns = it
+            }
+            AppearanceSettings(drawer, ::saveDrawer)
+
             SectionTitle("Pantalla de inicio")
             ListItem(
                 headlineContent = { Text("Mostrar clima") },
@@ -211,6 +248,62 @@ private fun SettingsScreen(resumeTick: Int, onBack: () -> Unit) {
             dismissButton = { TextButton(onClick = { confirmReset = false }) { Text("Cancelar") } },
         )
     }
+}
+
+/** Tamaño de íconos y texto, nombres, sombra y líneas. */
+@Composable
+private fun AppearanceSettings(a: Appearance, onChange: (Appearance) -> Unit) {
+    SliderSetting("Tamaño de íconos", a.iconSize, LauncherConfig.ICON_SIZE_RANGE, step = 2, suffix = " dp") {
+        onChange(a.copy(iconSize = it))
+    }
+    SwitchSetting("Mostrar nombres", a.showLabels) { onChange(a.copy(showLabels = it)) }
+    if (a.showLabels) {
+        SliderSetting("Tamaño del texto", a.labelSize, LauncherConfig.LABEL_SIZE_RANGE, suffix = " sp") {
+            onChange(a.copy(labelSize = it))
+        }
+        SwitchSetting("Texto con sombra", a.shadow) { onChange(a.copy(shadow = it)) }
+        SwitchSetting("Nombres en dos líneas", a.twoLines, "Para nombres largos") { onChange(a.copy(twoLines = it)) }
+    }
+}
+
+@Composable
+private fun SliderSetting(
+    title: String,
+    value: Int,
+    range: IntRange,
+    step: Int = 1,
+    suffix: String = "",
+    onChange: (Int) -> Unit,
+) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(title, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+            Text(
+                "$value$suffix",
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.primary,
+            )
+        }
+        Slider(
+            value = value.toFloat(),
+            onValueChange = { v ->
+                val snapped = (range.first + ((v - range.first) / step).roundToInt() * step).coerceIn(range)
+                if (snapped != value) onChange(snapped)
+            },
+            valueRange = range.first.toFloat()..range.last.toFloat(),
+            steps = ((range.last - range.first) / step - 1).coerceAtLeast(0),
+        )
+    }
+}
+
+@Composable
+private fun SwitchSetting(title: String, checked: Boolean, subtitle: String? = null, onChange: (Boolean) -> Unit) {
+    ListItem(
+        headlineContent = { Text(title) },
+        supportingContent = subtitle?.let { { Text(it) } },
+        trailingContent = { Switch(checked = checked, onCheckedChange = onChange) },
+        modifier = Modifier.clickable { onChange(!checked) },
+    )
 }
 
 @Composable

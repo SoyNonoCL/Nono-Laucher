@@ -36,7 +36,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
-import cl.nono.launcher.LauncherConfig
+import cl.nono.launcher.GridSpec
 import cl.nono.launcher.R
 import cl.nono.launcher.data.AppInfo
 import cl.nono.launcher.data.DragSource
@@ -59,6 +59,8 @@ fun HomeScreen(
     dock: List<String?>,
     appsByKey: Map<String, AppInfo>,
     folders: Map<String, Folder>,
+    grid: GridSpec,
+    style: IconStyle,
     pagerState: PagerState,
     drag: DragController,
     glance: @Composable (Modifier) -> Unit,
@@ -72,8 +74,8 @@ fun HomeScreen(
     val openDrawer by rememberUpdatedState(onOpenDrawer)
 
     // Todo lo que necesita una casilla para dibujarse
-    val cell = @Composable { key: String?, slot: Slot, showLabel: Boolean, modifier: Modifier ->
-        SlotCell(key, slot, appsByKey, folders, drag, onTapItem, itemMenu, emptyMenu, showLabel, modifier)
+    val cell = @Composable { key: String?, slot: Slot, cellStyle: IconStyle, modifier: Modifier ->
+        SlotCell(key, slot, appsByKey, folders, drag, onTapItem, itemMenu, emptyMenu, cellStyle, modifier)
     }
 
     Column(
@@ -95,18 +97,18 @@ fun HomeScreen(
             modifier = Modifier.weight(1f).fillMaxWidth(),
         ) { page ->
             Column(Modifier.fillMaxSize().padding(8.dp)) {
-                for (row in 0 until LauncherConfig.GRID_ROWS) {
-                    if (LauncherConfig.isReserved(page, row * LauncherConfig.GRID_COLUMNS)) {
+                for (row in 0 until grid.rows) {
+                    if (grid.isReserved(page, row * grid.columns)) {
                         glance(Modifier.weight(1f).fillMaxWidth())
                         continue
                     }
                     Row(Modifier.weight(1f).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        for (col in 0 until LauncherConfig.GRID_COLUMNS) {
-                            val index = row * LauncherConfig.GRID_COLUMNS + col
+                        for (col in 0 until grid.columns) {
+                            val index = row * grid.columns + col
                             cell(
-                                pages[page].getOrNull(index),
+                                pages.getOrNull(page)?.getOrNull(index),
                                 Slot.Home(page, index),
-                                true,
+                                style,
                                 Modifier.weight(1f).fillMaxHeight(),
                             )
                         }
@@ -123,7 +125,7 @@ fun HomeScreen(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             dock.forEachIndexed { index, key ->
-                cell(key, Slot.Dock(index), false, Modifier.weight(1f).height(76.dp))
+                cell(key, Slot.Dock(index), style.noLabel(), Modifier.weight(1f).height(style.iconSize + 20.dp))
             }
         }
 
@@ -142,7 +144,7 @@ private fun SlotCell(
     onTapItem: (String) -> Unit,
     itemMenu: (String, Slot) -> List<MenuAction>,
     emptyMenu: List<MenuAction>,
-    showLabel: Boolean,
+    style: IconStyle,
     modifier: Modifier,
 ) {
     val exists = key != null && when {
@@ -163,7 +165,7 @@ private fun SlotCell(
                 onTap = { onTapItem(key) },
                 modifier = Modifier.fillMaxWidth().alpha(if (hidden) 0f else 1f),
             ) {
-                ItemVisual(key, appsByKey, folders, showLabel = showLabel)
+                ItemVisual(key, appsByKey, folders, style)
             }
         } else {
             EmptyCell(menu = emptyMenu, modifier = Modifier.fillMaxSize())

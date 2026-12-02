@@ -12,6 +12,10 @@ Launcher para Android estilo Pixel, hecho desde cero con Kotlin + Jetpack Compos
 - **Arrastrar íconos** (etapa B): en el escritorio, en el dock, desde el cajón y entre pantallas (borde)
 - **Carpetas**: suelta una app sobre otra; toca el nombre para cambiarlo; arrastra hacia afuera para sacar
 - Zonas "Quitar" y "Desinstalar" arriba mientras arrastras
+- **Distribución configurable**: columnas (2–8), filas (2–10), pantallas (1–7), dock (3–7); reacomoda sin perder íconos
+- **Apariencia** aparte para escritorio y cajón: tamaño de íconos y texto, nombres, sombra, 1 o 2 líneas
+- **Perfil de trabajo**: pestañas Personal/Trabajo, pausar apps de trabajo, búsqueda en ambos perfiles
+- **Cajón organizado**: filtros por categoría automáticos (editables) y carpetas propias
 
 ## Próximas etapas
 - **C:** cambiar íconos (packs, imagen de galería, íconos temáticos)

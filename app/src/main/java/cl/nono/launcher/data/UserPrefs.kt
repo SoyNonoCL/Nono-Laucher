@@ -1,28 +1,79 @@
 package cl.nono.launcher.data
 
 import android.content.Context
+import cl.nono.launcher.Appearance
+import cl.nono.launcher.GridSpec
 
-/** Preferencias del usuario y nombres personalizados de las apps. */
+/** Preferencias del usuario, nombres y categorías personalizadas. */
 class UserPrefs(context: Context) {
 
     private val settings = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
     private val labels = context.getSharedPreferences("labels", Context.MODE_PRIVATE)
+    private val categories = context.getSharedPreferences("categories", Context.MODE_PRIVATE)
+
+    private fun bool(name: String, def: Boolean) = settings.getBoolean(name, def)
+    private fun int(name: String, def: Int) = settings.getInt(name, def)
+    private fun put(name: String, value: Any) = settings.edit().apply {
+        when (value) {
+            is Boolean -> putBoolean(name, value)
+            is Int -> putInt(name, value)
+            is Long -> putLong(name, value)
+        }
+    }.apply()
 
     var autoUpdate: Boolean
-        get() = settings.getBoolean("auto_update", true)
-        set(value) = settings.edit().putBoolean("auto_update", value).apply()
+        get() = bool("auto_update", true)
+        set(value) = put("auto_update", value)
 
     var weatherEnabled: Boolean
-        get() = settings.getBoolean("weather", true)
-        set(value) = settings.edit().putBoolean("weather", value).apply()
+        get() = bool("weather", true)
+        set(value) = put("weather", value)
 
     var settingsIconAdded: Boolean
-        get() = settings.getBoolean("settings_icon_added", false)
-        set(value) = settings.edit().putBoolean("settings_icon_added", value).apply()
+        get() = bool("settings_icon_added", false)
+        set(value) = put("settings_icon_added", value)
 
     var lastUpdateCheck: Long
         get() = settings.getLong("last_update_check", 0L)
-        set(value) = settings.edit().putLong("last_update_check", value).apply()
+        set(value) = put("last_update_check", value)
+
+    // ---------- Distribución ----------
+
+    var gridSpec: GridSpec
+        get() = GridSpec(
+            columns = int("grid_cols", 5),
+            rows = int("grid_rows", 5),
+            pages = int("grid_pages", 3),
+            dockSize = int("dock_size", 5),
+        )
+        set(g) {
+            put("grid_cols", g.columns); put("grid_rows", g.rows)
+            put("grid_pages", g.pages); put("dock_size", g.dockSize)
+        }
+
+    var drawerColumns: Int
+        get() = int("drawer_cols", 5)
+        set(value) = put("drawer_cols", value)
+
+    // ---------- Apariencia (prefijo "home" o "drawer") ----------
+
+    fun appearance(area: String): Appearance = Appearance(
+        iconSize = int("${area}_icon", 54),
+        labelSize = int("${area}_label", 12),
+        showLabels = bool("${area}_labels", true),
+        shadow = bool("${area}_shadow", area == HOME),
+        twoLines = bool("${area}_two_lines", false),
+    )
+
+    fun setAppearance(area: String, a: Appearance) {
+        put("${area}_icon", a.iconSize)
+        put("${area}_label", a.labelSize)
+        put("${area}_labels", a.showLabels)
+        put("${area}_shadow", a.shadow)
+        put("${area}_two_lines", a.twoLines)
+    }
+
+    // ---------- Nombres personalizados ----------
 
     /** key de la app → nombre que le pusiste. */
     fun customLabels(): Map<String, String> =
@@ -30,10 +81,23 @@ class UserPrefs(context: Context) {
 
     /** null = volver al nombre original. */
     fun setCustomLabel(key: String, label: String?) {
-        labels.edit().apply {
-            if (label == null) remove(key) else putString(key, label)
-        }.apply()
+        labels.edit().apply { if (label == null) remove(key) else putString(key, label) }.apply()
     }
 
     fun clearCustomLabels() = labels.edit().clear().apply()
+
+    // ---------- Categorías elegidas a mano ----------
+
+    fun categoryOverrides(): Map<String, String> =
+        categories.all.mapNotNull { (key, value) -> (value as? String)?.let { key to it } }.toMap()
+
+    /** null = automática. */
+    fun setCategory(key: String, category: String?) {
+        categories.edit().apply { if (category == null) remove(key) else putString(key, category) }.apply()
+    }
+
+    companion object {
+        const val HOME = "home"
+        const val DRAWER = "drawer"
+    }
 }

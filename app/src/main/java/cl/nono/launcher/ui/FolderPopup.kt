@@ -59,6 +59,8 @@ fun FolderPopup(
     folder: Folder,
     appsByKey: Map<String, AppInfo>,
     drag: DragController,
+    dragSource: DragSource,
+    style: IconStyle,
     onLaunch: (AppInfo) -> Unit,
     appMenu: (AppInfo) -> List<MenuAction>,
     onRename: (String) -> Unit,
@@ -136,14 +138,14 @@ fun FolderPopup(
                     row.forEach { app ->
                         DraggableItem(
                             key = app.key,
-                            source = DragSource.FromFolder(folder.id),
+                            source = dragSource,
                             controller = drag,
                             menu = appMenu(app),
                             onTap = { onLaunch(app) },
                             onDragStarted = onDragStarted,
                             modifier = Modifier.weight(1f),
                         ) {
-                            AppVisual(app, showLabel = true, onWallpaper = false)
+                            AppVisual(app, style)
                         }
                     }
                     repeat(4 - row.size) { Spacer(Modifier.weight(1f)) }

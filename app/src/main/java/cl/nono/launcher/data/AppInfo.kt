@@ -6,7 +6,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 
 /** Una app instalada que se puede abrir desde el launcher. */
 data class AppInfo(
-    /** Identificador único (paquete/actividad). Es lo que se guarda en el escritorio. */
+    /** Identificador único (actividad + perfil). Es lo que se guarda en el escritorio. */
     val key: String,
     /** Nombre que se muestra (el tuyo, si lo cambiaste). */
     val label: String,
@@ -16,6 +16,12 @@ data class AppInfo(
     val component: ComponentName,
     val user: UserHandle,
     val icon: ImageBitmap,
+    /** true si es del perfil de trabajo. */
+    val isWork: Boolean = false,
+    /** Categoría para los filtros del cajón (automática o elegida por ti). */
+    val category: String = AppCategories.OTHER,
+    /** Categoría automática (para volver a ella). */
+    val autoCategory: String = AppCategories.OTHER,
 ) {
     val isRenamed: Boolean get() = label != originalLabel
 }

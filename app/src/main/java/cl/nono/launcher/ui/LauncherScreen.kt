@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
@@ -64,7 +65,6 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
-import cl.nono.launcher.LauncherConfig
 import cl.nono.launcher.LauncherIntents
 import cl.nono.launcher.LauncherViewModel
 import cl.nono.launcher.data.AppInfo
@@ -87,7 +87,13 @@ fun LauncherScreen(viewModel: LauncherViewModel, homePresses: Int) {
     var drawerOpen by rememberSaveable { mutableStateOf(false) }
     var openFolderId by rememberSaveable { mutableStateOf<String?>(null) }
     var renaming by remember { mutableStateOf<AppInfo?>(null) }
-    val pagerState = rememberPagerState { LauncherConfig.HOME_PAGES }
+    var openDrawerFolderId by rememberSaveable { mutableStateOf<String?>(null) }
+    var categoryFor by remember { mutableStateOf<AppInfo?>(null) }
+    var drawerFolderFor by remember { mutableStateOf<AppInfo?>(null) }
+    val grid = viewModel.grid
+    val homeStyle = IconStyle.from(viewModel.homeAppearance, onWallpaper = true)
+    val drawerStyle = IconStyle.from(viewModel.drawerAppearance, onWallpaper = false)
+    val pagerState = rememberPagerState { viewModel.grid.pages }
     val keyboard = LocalSoftwareKeyboardController.current
     val update by UpdateController.state.collectAsState()
     var screenWidth by remember { mutableIntStateOf(0) }
@@ -104,6 +110,7 @@ fun LauncherScreen(viewModel: LauncherViewModel, homePresses: Int) {
             overlaysHidden = false
             drawerOpen = false
             openFolderId = null
+            openDrawerFolderId = null
         }
     }
 
@@ -124,7 +131,7 @@ fun LauncherScreen(viewModel: LauncherViewModel, homePresses: Int) {
             } else {
                 waited += 100
                 if (waited >= 500) {
-                    val target = (pagerState.currentPage + dir).coerceIn(0, LauncherConfig.HOME_PAGES - 1)
+                    val target = (pagerState.currentPage + dir).coerceIn(0, pagerState.pageCount - 1)
                     if (target != pagerState.currentPage) pagerState.animateScrollToPage(target)
                     waited = -300 // pausa antes de pasar otra pantalla
                 }
@@ -153,6 +160,7 @@ fun LauncherScreen(viewModel: LauncherViewModel, homePresses: Int) {
         keyboard?.hide()
         drawerOpen = false
         openFolderId = null
+        openDrawerFolderId = null
     }
 
     fun launch(app: AppInfo) {
@@ -171,13 +179,18 @@ fun LauncherScreen(viewModel: LauncherViewModel, homePresses: Int) {
     // Botón "Inicio": cierra lo abierto o vuelve a la primera pantalla
     LaunchedEffect(homePresses) {
         if (homePresses > 0) {
-            if (drawerOpen || openFolderId != null) closeAll() else pagerState.animateScrollToPage(0)
+            if (drawerOpen || openFolderId != null || openDrawerFolderId != null) closeAll()
+            else pagerState.animateScrollToPage(0)
         }
     }
 
     // Botón "Atrás": cierra carpeta/cajón; nunca cierra el launcher
     BackHandler {
-        if (openFolderId != null) openFolderId = null else closeAll()
+        when {
+            openFolderId != null -> openFolderId = null
+            openDrawerFolderId != null -> openDrawerFolderId = null
+            else -> closeAll()
+        }
     }
 
     // ----- Menús (mantener presionado) -----
@@ -212,6 +225,8 @@ fun LauncherScreen(viewModel: LauncherViewModel, homePresses: Int) {
             dock = viewModel.dock,
             appsByKey = viewModel.appsByKey,
             folders = viewModel.folders,
+            grid = grid,
+            style = homeStyle,
             pagerState = pagerState,
             drag = drag,
             glance = { modifier ->
@@ -241,16 +256,32 @@ fun LauncherScreen(viewModel: LauncherViewModel, homePresses: Int) {
         ) {
             AppDrawer(
                 apps = viewModel.apps,
+                folders = viewModel.drawerFolders,
+                appsByKey = viewModel.appsByKey,
+                columns = viewModel.drawerColumns,
+                style = drawerStyle,
+                hasWorkProfile = viewModel.hasWorkProfile,
+                workPaused = viewModel.workPaused,
+                onSetWorkPaused = viewModel::changeWorkPaused,
                 onLaunch = ::launch,
                 menuFor = { app ->
                     listOf(
                         MenuAction("Añadir al escritorio", Icons.Default.Add) { viewModel.addToHome(app) },
                         MenuAction("Añadir al dock", Icons.Default.Home) { viewModel.addToDock(app) },
+                        MenuAction("Agregar a carpeta", Icons.AutoMirrored.Filled.List) { drawerFolderFor = app },
+                        MenuAction("Cambiar categoría", Icons.Default.Star) { categoryFor = app },
                         rename(app),
                         appInfo(app),
                         uninstall(app),
                     )
                 },
+                folderMenu = { f ->
+                    listOf(
+                        MenuAction("Abrir y cambiar nombre", Icons.Default.Edit) { openDrawerFolderId = f.id },
+                        MenuAction("Eliminar carpeta", Icons.Default.Close) { viewModel.deleteDrawerFolder(f.id) },
+                    )
+                },
+                onOpenFolder = { openDrawerFolderId = it.id },
                 onWebSearch = { q ->
                     LauncherIntents.webSearch(context, q)
                     closeAll()
@@ -273,6 +304,8 @@ fun LauncherScreen(viewModel: LauncherViewModel, homePresses: Int) {
                     folder = folder,
                     appsByKey = viewModel.appsByKey,
                     drag = drag,
+                    dragSource = DragSource.FromFolder(folder.id),
+                    style = drawerStyle,
                     onLaunch = ::launch,
                     appMenu = { app ->
                         listOf(
@@ -286,6 +319,39 @@ fun LauncherScreen(viewModel: LauncherViewModel, homePresses: Int) {
                     },
                     onRename = { viewModel.renameFolder(folder.id, it) },
                     onDismiss = { keyboard?.hide(); openFolderId = null },
+                    onDragStarted = {
+                        keyboard?.hide()
+                        overlaysHidden = true
+                    },
+                    modifier = Modifier.graphicsLayer { alpha = if (overlaysHidden) 0f else 1f },
+                )
+            }
+        }
+
+        // ----- Carpeta del cajón abierta -----
+        val drawerFolder = openDrawerFolderId?.let { viewModel.drawerFolders[it] }
+        AnimatedVisibility(visible = drawerFolder != null, enter = fadeIn() + scaleIn(initialScale = 0.9f), exit = fadeOut() + scaleOut(targetScale = 0.9f)) {
+            if (drawerFolder != null) {
+                FolderPopup(
+                    folder = drawerFolder,
+                    appsByKey = viewModel.appsByKey,
+                    drag = drag,
+                    dragSource = DragSource.FromDrawer,
+                    style = drawerStyle,
+                    onLaunch = ::launch,
+                    appMenu = { app ->
+                        listOf(
+                            MenuAction("Sacar de la carpeta", Icons.Default.Close) {
+                                viewModel.removeFromDrawerFolder(drawerFolder.id, app.key)
+                            },
+                            MenuAction("Añadir al escritorio", Icons.Default.Add) { viewModel.addToHome(app) },
+                            rename(app),
+                            appInfo(app),
+                            uninstall(app),
+                        )
+                    },
+                    onRename = { viewModel.renameDrawerFolder(drawerFolder.id, it) },
+                    onDismiss = { keyboard?.hide(); openDrawerFolderId = null },
                     onDragStarted = {
                         keyboard?.hide()
                         overlaysHidden = true
@@ -313,14 +379,15 @@ fun LauncherScreen(viewModel: LauncherViewModel, homePresses: Int) {
                 if (canUninstall) DropZoneChip("Desinstalar", Icons.Default.Delete, DropTarget.Uninstall, drag)
             }
 
-            val half = with(density) { 36.dp.toPx() }
+            val box = homeStyle.iconSize + 18.dp
+            val half = with(density) { box.toPx() / 2 }
             Box(
                 Modifier
                     .offset { IntOffset((drag.position.x - half).roundToInt(), (drag.position.y - half).roundToInt()) }
-                    .width(72.dp)
+                    .width(box)
                     .graphicsLayer { scaleX = 1.12f; scaleY = 1.12f; alpha = 0.95f },
             ) {
-                ItemVisual(dragging, viewModel.appsByKey, viewModel.folders, showLabel = false)
+                ItemVisual(dragging, viewModel.appsByKey, viewModel.folders, homeStyle.noLabel())
             }
         }
 
@@ -351,6 +418,24 @@ fun LauncherScreen(viewModel: LauncherViewModel, homePresses: Int) {
             onDismiss = { renaming = null },
             onSave = { viewModel.rename(app, it); renaming = null },
             onReset = { viewModel.rename(app, null); renaming = null },
+        )
+    }
+
+    categoryFor?.let { app ->
+        CategoryDialog(
+            app = app,
+            onPick = { viewModel.setCategory(app, it); categoryFor = null },
+            onDismiss = { categoryFor = null },
+        )
+    }
+
+    drawerFolderFor?.let { app ->
+        DrawerFolderDialog(
+            app = app,
+            folders = viewModel.drawerFolders.values.sortedBy { it.name.lowercase() },
+            onPick = { viewModel.addToDrawerFolder(app, it, null); drawerFolderFor = null },
+            onCreate = { viewModel.addToDrawerFolder(app, null, it); drawerFolderFor = null },
+            onDismiss = { drawerFolderFor = null },
         )
     }
 

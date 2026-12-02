@@ -1,21 +1,38 @@
 package cl.nono.launcher
 
-/**
- * Ajustes fijos del launcher. En etapas siguientes algunos se podrán
- * cambiar desde "Ajustes de Nono".
- */
+/** Valores fijos y límites de lo que se puede configurar. */
 object LauncherConfig {
-    const val GRID_COLUMNS = 5      // íconos por fila en el escritorio
-    const val GRID_ROWS = 5         // filas en el escritorio
-    const val HOME_PAGES = 3        // cantidad de pantallas (deslizar a los lados)
-    const val DOCK_SIZE = 5         // íconos en la barra inferior
-    const val DRAWER_COLUMNS = 5    // columnas del cajón de apps (como Pixel)
-
-    const val CELLS_PER_PAGE = GRID_COLUMNS * GRID_ROWS
-
-    /** "App" especial: el ícono de Ajustes de Nono en el dock. */
+    /** "App" especial: el ícono de Ajustes de Nono. */
     const val SETTINGS_KEY = "nono://settings"
 
-    /** La primera fila de la primera pantalla es para "De un vistazo" (como en Pixel). */
-    fun isReserved(page: Int, index: Int): Boolean = page == 0 && index < GRID_COLUMNS
+    val COLUMNS_RANGE = 2..8
+    val ROWS_RANGE = 2..10
+    val PAGES_RANGE = 1..7
+    val DOCK_RANGE = 3..7
+    val DRAWER_COLUMNS_RANGE = 3..8
+    val ICON_SIZE_RANGE = 36..80      // dp
+    val LABEL_SIZE_RANGE = 9..18      // sp
 }
+
+/**
+ * Distribución del escritorio (la eliges en Ajustes de Nono).
+ * La primera fila de la primera pantalla es para "De un vistazo" (como en Pixel).
+ */
+data class GridSpec(
+    val columns: Int = 5,
+    val rows: Int = 5,
+    val pages: Int = 3,
+    val dockSize: Int = 5,
+) {
+    val cellsPerPage: Int get() = columns * rows
+    fun isReserved(page: Int, index: Int): Boolean = page == 0 && index < columns
+}
+
+/** Cómo se ven los íconos (por separado para escritorio y cajón). */
+data class Appearance(
+    val iconSize: Int = 54,
+    val labelSize: Int = 12,
+    val showLabels: Boolean = true,
+    val shadow: Boolean = true,
+    val twoLines: Boolean = false,
+)
