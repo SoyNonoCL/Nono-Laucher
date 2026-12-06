@@ -1,5 +1,25 @@
 package cl.nono.launcher.settings
 
+import cl.nono.launcher.icons.material.Style
+import cl.nono.launcher.icons.material.FolderOpen
+import cl.nono.launcher.icons.material.EventRepeat
+import cl.nono.launcher.icons.material.SettingsBackupRestore
+import cl.nono.launcher.icons.material.Save
+import cl.nono.launcher.icons.material.VisibilityOff
+import cl.nono.launcher.icons.material.Restore
+import cl.nono.launcher.icons.material.RestartAlt
+import cl.nono.launcher.icons.material.DriveFileRenameOutline
+import cl.nono.launcher.icons.material.Dock
+import cl.nono.launcher.icons.material.SystemUpdate
+import cl.nono.launcher.icons.material.Backup
+import cl.nono.launcher.icons.material.Wallpaper
+import cl.nono.launcher.icons.material.NotificationsActive
+import cl.nono.launcher.icons.material.Swipe
+import cl.nono.launcher.icons.material.Link
+import cl.nono.launcher.icons.material.Folder
+import cl.nono.launcher.icons.material.Apps
+import cl.nono.launcher.icons.material.Interests
+import cl.nono.launcher.icons.material.PhonelinkSetup
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Add
@@ -297,19 +317,19 @@ private fun MainPage(prefs: UserPrefs, resumeTick: Int, onBack: () -> Unit, open
             }
             return@PageScaffold
         }
-        NavItem("Ajustes del teléfono", "Wi-Fi, pantalla, batería, apps y más", Icons.Default.Settings) {
+        NavItem("Ajustes del teléfono", "Wi-Fi, pantalla, batería, apps y más", Icons.Filled.PhonelinkSetup) {
             LauncherIntents.phoneSettings(context)
         }
         SectionTitle("Personalizar")
         NavItem("Escritorio", "Distribución, \"De un vistazo\" con reloj, tamaño de íconos", Icons.Default.Home) { open(Page.HOME) }
-        NavItem("Íconos", "Forma, pack de íconos, íconos temáticos", Icons.Default.Face) { open(Page.ICONS) }
-        NavItem("Cajón de apps", "Columnas, barra A–Z, por páginas, pestañas", Icons.AutoMirrored.Filled.List) { open(Page.DRAWER) }
-        NavItem("Carpetas", "Un toque abre la primera app, estilo del ícono y de la ventana", Icons.Default.Star) { open(Page.FOLDERS) }
-        NavItem("Accesos directos", "Sitios web y ajustes del teléfono en el escritorio", Icons.Default.Share) { open(Page.LINKS) }
-        NavItem("Gestos", "Deslizar, doble toque, dos dedos, pellizcar, botón Inicio", Icons.Default.Refresh) { open(Page.GESTURES) }
-        NavItem("Menú y globitos", "Atajos de cada app, estilo del menú y de los globitos", Icons.Default.Info) { open(Page.MENU) }
-        NavItem("Fondo de pantalla", null, Icons.Default.Star) { LauncherIntents.wallpaper(context) }
-        NavItem("Copia de seguridad y restaurar", "Guarda, comparte o recupera toda tu configuración", Icons.Default.Refresh) { open(Page.BACKUP) }
+        NavItem("Íconos", "Forma, pack de íconos, íconos temáticos", Icons.Filled.Interests) { open(Page.ICONS) }
+        NavItem("Cajón de apps", "Columnas, barra A–Z, por páginas, pestañas", Icons.Filled.Apps) { open(Page.DRAWER) }
+        NavItem("Carpetas", "Un toque abre la primera app, estilo del ícono y de la ventana", Icons.Filled.Folder) { open(Page.FOLDERS) }
+        NavItem("Accesos directos", "Sitios web y ajustes del teléfono en el escritorio", Icons.Filled.Link) { open(Page.LINKS) }
+        NavItem("Gestos", "Deslizar, doble toque, dos dedos, pellizcar, botón Inicio", Icons.Filled.Swipe) { open(Page.GESTURES) }
+        NavItem("Menú y globitos", "Atajos de cada app, estilo del menú y de los globitos", Icons.Filled.NotificationsActive) { open(Page.MENU) }
+        NavItem("Fondo de pantalla", null, Icons.Filled.Wallpaper) { LauncherIntents.wallpaper(context) }
+        NavItem("Copia de seguridad y restaurar", "Guarda, comparte o recupera toda tu configuración", Icons.Filled.Backup) { open(Page.BACKUP) }
 
         SectionTitle("Notificaciones")
         SwitchSetting("Globitos con número", badgesOn, "Muestra cuántas notificaciones tiene cada app") {
@@ -327,7 +347,7 @@ private fun MainPage(prefs: UserPrefs, resumeTick: Int, onBack: () -> Unit, open
         ListItem(
             headlineContent = { Text("Buscar actualizaciones") },
             supportingContent = { Text(updateText(update)) },
-            leadingContent = { Icon(Icons.Default.Refresh, contentDescription = null) },
+            leadingContent = { Icon(Icons.Filled.SystemUpdate, contentDescription = null) },
             colors = ListItemDefaults.colors(containerColor = Color.Transparent),
             modifier = Modifier.clickable { UpdateController.check(context, manual = true) },
         )
@@ -341,11 +361,11 @@ private fun MainPage(prefs: UserPrefs, resumeTick: Int, onBack: () -> Unit, open
         }
 
         SectionTitle("Otros")
-        NavItem("Ícono de ajustes en el dock", "Vuelve a ponerlo si lo quitaste (necesita un espacio libre)", Icons.Default.Home) {
+        NavItem("Ícono de ajustes en el dock", "Vuelve a ponerlo si lo quitaste (necesita un espacio libre)", Icons.Filled.Dock) {
             prefs.settingsIconAdded = false
             onBack()
         }
-        NavItem("Restablecer nombres de apps", "Vuelve todas las apps a su nombre original", Icons.Default.Edit) {
+        NavItem("Restablecer nombres de apps", "Vuelve todas las apps a su nombre original", Icons.Filled.DriveFileRenameOutline) {
             confirmReset = true
         }
         ListItem(
@@ -523,7 +543,7 @@ private fun IconsPage(prefs: UserPrefs, onBack: () -> Unit) {
         NavItem(
             "Pack de íconos",
             packs.firstOrNull { it.packageName == iconPack }?.label ?: if (iconPack == null) "Ninguno (originales)" else "Pack no encontrado",
-            Icons.Default.Face,
+            Icons.Filled.Style,
         ) { choosingPack = true }
         SwitchSetting(
             "Íconos temáticos",
@@ -533,7 +553,7 @@ private fun IconsPage(prefs: UserPrefs, onBack: () -> Unit) {
         ) {
             if (ThemedIcons.supported) { themed = it; prefs.themedIcons = it }
         }
-        NavItem("Restablecer íconos elegidos a mano", "Los que cambiaste app por app (pack o galería)", Icons.Default.Refresh) {
+        NavItem("Restablecer íconos elegidos a mano", "Los que cambiaste app por app (pack o galería)", Icons.Filled.RestartAlt) {
             confirmIconReset = true
         }
     }
@@ -611,11 +631,11 @@ private fun DrawerPage(prefs: UserPrefs, onBack: () -> Unit, open: (Page) -> Uni
             suggestions = it; prefs.showSuggestions = it
         }
         if (prefs.autoFolderExcluded.isNotEmpty()) {
-            NavItem("Devolver apps a las carpetas automáticas", "Las que sacaste a mano vuelven a su carpeta", Icons.Default.Refresh) {
+            NavItem("Devolver apps a las carpetas automáticas", "Las que sacaste a mano vuelven a su carpeta", Icons.Filled.Restore) {
                 prefs.autoFolderExcluded = emptySet()
             }
         }
-        NavItem("Apps ocultas", "${prefs.hiddenApps.size} ocultas · no salen en el cajón ni en la búsqueda", Icons.Default.Close) {
+        NavItem("Apps ocultas", "${prefs.hiddenApps.size} ocultas · no salen en el cajón ni en la búsqueda", Icons.Filled.VisibilityOff) {
             open(Page.HIDDEN)
         }
         SectionTitle("Íconos del cajón")
@@ -857,10 +877,10 @@ private fun BackupPage(prefs: UserPrefs, onBack: () -> Unit) {
             )
         }
         SectionTitle("Copia manual")
-        NavItem("Crear copia de seguridad", "Guarda un archivo con toda tu configuración", Icons.Default.Home) {
+        NavItem("Crear copia de seguridad", "Guarda un archivo con toda tu configuración", Icons.Filled.Save) {
             create.launch(cl.nono.launcher.data.BackupManager.fileName())
         }
-        NavItem("Compartir copia", "Envíala por WhatsApp, correo o guárdala en Drive", Icons.Default.Star) {
+        NavItem("Compartir copia", "Envíala por WhatsApp, correo o guárdala en Drive", Icons.Default.Share) {
             val file = cl.nono.launcher.data.BackupManager.shareFile(context)
             val uri = androidx.core.content.FileProvider.getUriForFile(context, context.packageName + ".files", file)
             val send = android.content.Intent(android.content.Intent.ACTION_SEND)
@@ -869,13 +889,13 @@ private fun BackupPage(prefs: UserPrefs, onBack: () -> Unit) {
                 .addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
             context.startActivity(android.content.Intent.createChooser(send, "Compartir copia de Nono"))
         }
-        NavItem("Restaurar copia", "Elige un archivo de copia; reemplaza la configuración actual", Icons.Default.Refresh) {
+        NavItem("Restaurar copia", "Elige un archivo de copia; reemplaza la configuración actual", Icons.Filled.SettingsBackupRestore) {
             pick.launch(arrayOf("application/json", "application/octet-stream", "text/plain", "*/*"))
         }
 
         SectionTitle("Copia automática semanal")
         if (folder == null) {
-            NavItem("Activar copia semanal", "Elige una carpeta (Descargas, Drive…). Se guardan las últimas 4", Icons.Default.Settings) {
+            NavItem("Activar copia semanal", "Elige una carpeta (Descargas, Drive…). Se guardan las últimas 4", Icons.Filled.EventRepeat) {
                 chooseFolder.launch(null)
             }
         } else {
@@ -889,14 +909,14 @@ private fun BackupPage(prefs: UserPrefs, onBack: () -> Unit) {
                 leadingContent = { Icon(Icons.Default.Settings, null, tint = MaterialTheme.colorScheme.primary) },
                 colors = ListItemDefaults.colors(containerColor = Color.Transparent),
             )
-            NavItem("Hacer una copia ahora", null, Icons.Default.Refresh) {
+            NavItem("Hacer una copia ahora", null, Icons.Filled.Backup) {
                 scope.launch {
                     val ok = cl.nono.launcher.data.BackupManager.autoBackupIfDue(context, prefs, force = true)
                     last = prefs.lastAutoBackup
                     status = if (ok) "Copia guardada ✓" else "No se pudo escribir en la carpeta"
                 }
             }
-            NavItem("Cambiar carpeta", null, Icons.Default.Edit) { chooseFolder.launch(null) }
+            NavItem("Cambiar carpeta", null, Icons.Filled.FolderOpen) { chooseFolder.launch(null) }
             NavItem("Desactivar copia semanal", null, Icons.Default.Close) {
                 prefs.autoBackupFolder = null
                 folder = null
@@ -1070,7 +1090,7 @@ private fun GesturesPage(prefs: UserPrefs, onBack: () -> Unit) {
             "Solo se usa para \"Apagar la pantalla\" y \"Apps recientes\". Nono no lee tu pantalla.",
             Icons.Default.Settings,
         ) { SystemActions.askForAccessibility(context) }
-        NavItem("Volver a los gestos de Nova", "Deja todos los gestos como vienen", Icons.Default.Refresh) {
+        NavItem("Volver a los gestos de Nova", "Deja todos los gestos como vienen", Icons.Filled.RestartAlt) {
             Gesture.entries.forEach { prefs.setGesture(it, it.novaDefault) }
             values = Gesture.entries.associateWith { it.novaDefault }
         }
