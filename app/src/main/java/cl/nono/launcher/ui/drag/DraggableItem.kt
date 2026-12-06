@@ -1,5 +1,6 @@
 package cl.nono.launcher.ui.drag
 
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.drag
@@ -30,7 +31,7 @@ import cl.nono.launcher.ui.ActionMenu
 import cl.nono.launcher.ui.MenuAction
 import kotlinx.coroutines.CancellationException
 
-private class RectRef { var rect = Rect.Zero }
+private class RectRef { var rect = Rect.Zero; var origin = Offset.Zero }
 
 private enum class Gesture { Tap, Cancel, SwipeUp }
 
@@ -63,7 +64,7 @@ fun DraggableItem(
 
     Box(
         modifier
-            .onGloballyPositioned { bounds.rect = it.boundsInRoot() }
+            .onGloballyPositioned { bounds.rect = it.boundsInRoot(); bounds.origin = it.positionInRoot() }
             .clip(RoundedCornerShape(16.dp))
             .pointerInput(key, source) {
                 awaitEachGesture {
@@ -119,10 +120,11 @@ fun DraggableItem(
                             if (!dragging && total.getDistance() > slop) {
                                 dragging = true
                                 menuOpen = false
-                                controller.start(key, source, bounds.rect.topLeft + down.position + total)
+                                controller.start(key, source, bounds.origin + change.position)
                                 started()
                             } else if (dragging) {
-                                controller.move(delta)
+                                // Posición absoluta: el ícono puede correrse de lugar mientras lo arrastras
+                                controller.moveTo(bounds.origin + change.position)
                             }
                             change.consume()
                         }

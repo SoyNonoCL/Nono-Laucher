@@ -36,8 +36,27 @@ class DragController {
 
     val isDragging: Boolean get() = item != null
 
-    /** Qué hacer al soltar (lo define la pantalla principal). */
-    var onDrop: (key: String, source: DragSource, target: DropTarget) -> Unit = { _, _, _ -> }
+    /** Qué hacer al soltar (lo define la pantalla principal). [side]: -1 borde izquierdo, 0 centro, 1 borde derecho. */
+    var onDrop: (key: String, source: DragSource, target: DropTarget, side: Int) -> Unit = { _, _, _, _ -> }
+
+    /** Zonas que manejan su propio "soltar" (las carpetas abiertas, para reordenar). */
+    private val handlers = HashMap<DropTarget, (String) -> Unit>()
+    fun setHandler(target: DropTarget, handler: ((String) -> Unit)?) {
+        if (handler == null) handlers.remove(target) else handlers[target] = handler
+    }
+
+    /** Si el dedo está en el borde izquierdo (-1), al centro (0) o en el borde derecho (1) de la casilla. */
+    val side: Int
+        get() {
+            val r = hovered?.let { targets[it] } ?: return 0
+            if (r.width <= 0f) return 0
+            val f = (position.x - r.left) / r.width
+            return when {
+                f < 0.28f -> -1
+                f > 0.72f -> 1
+                else -> 0
+            }
+        }
 
     /** Rectángulos en pantalla de cada casilla donde se puede soltar. */
     private val targets = HashMap<DropTarget, Rect>()
@@ -57,6 +76,13 @@ class DragController {
         refresh()
     }
 
+    /** Posición absoluta del dedo (sirve aunque el ícono se mueva de lugar mientras lo arrastras). */
+    fun moveTo(at: Offset) {
+        if (at == position) return
+        position = at
+        refresh()
+    }
+
     /** Recalcula la casilla bajo el dedo (por ejemplo, después de cambiar de pantalla). */
     fun refresh() {
         val pos = position
@@ -69,8 +95,11 @@ class DragController {
         val k = item
         val s = source
         val t = hovered
+        val sd = side
         reset()
-        if (k != null && s != null && t != null) onDrop(k, s, t)
+        if (k == null || s == null || t == null) return
+        val h = handlers[t]
+        if (h != null) h(k) else onDrop(k, s, t, sd)
     }
 
     fun cancel() = reset()

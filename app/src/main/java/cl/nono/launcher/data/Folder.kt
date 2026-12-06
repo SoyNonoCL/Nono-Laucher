@@ -53,4 +53,6 @@ sealed interface DropTarget {
     data class ToSlot(val slot: Slot) : DropTarget
     data object Remove : DropTarget
     data object Uninstall : DropTarget
+    /** Dentro de una carpeta abierta (para reordenar sus íconos). */
+    data class InFolder(val folderId: String) : DropTarget
 }

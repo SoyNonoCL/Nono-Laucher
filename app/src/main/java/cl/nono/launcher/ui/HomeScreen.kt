@@ -1,5 +1,10 @@
 package cl.nono.launcher.ui
 
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.animation.core.animateFloatAsState
+import cl.nono.launcher.data.Reorder
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -195,16 +200,44 @@ fun HomeScreen(
 
         PageIndicator(count = pages.size, current = pagerState.currentPage, style = look.indicator, fraction = pagerState.currentPageOffsetFraction)
 
-        // Dock estilo Pixel: sin fondo y sin nombres
+        // Dock estilo Pixel: sin fondo y sin nombres.
+        // Al arrastrar al borde de un ícono, los demás se corren para dejar espacio (vista previa).
+        var dockSlotWidth by remember { mutableStateOf(0f) }
+        val dockShift: Map<Int, Int> = run {
+            val hov = drag.hovered
+            val item = drag.item
+            if (!drag.isDragging || item == null || hov !is DropTarget.ToSlot) return@run emptyMap()
+            val slot = hov.slot as? Slot.Dock ?: return@run emptyMap()
+            val side = drag.side
+            val existing = dock.getOrNull(slot.index)
+            if (side == 0 || existing == null || existing == item) return@run emptyMap()
+            val from = ((drag.source as? DragSource.FromSlot)?.slot as? Slot.Dock)?.index
+            val preview = Reorder.dockInsert(dock, item, slot.index, side, from) ?: return@run emptyMap()
+            // Cuánto se corre cada ícono (en casilleros)
+            val used = BooleanArray(preview.size)
+            buildMap {
+                dock.forEachIndexed { i, k ->
+                    if (k == null || i == from) return@forEachIndexed
+                    val j = preview.indices.firstOrNull { !used[it] && preview[it] == k && !(it == preview.indexOf(item) && k == item) }
+                    if (j != null) { used[j] = true; if (j != i) put(i, j - i) }
+                }
+            }
+        }
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = (look.marginH + 4).dp)
-                .dockBackground(look),
+                .dockBackground(look)
+                .onGloballyPositioned { if (dock.isNotEmpty()) dockSlotWidth = it.size.width / dock.size.toFloat() },
             verticalAlignment = Alignment.CenterVertically,
         ) {
             dock.forEachIndexed { index, key ->
-                cell(key, Slot.Dock(index), style.noLabel(), Modifier.weight(1f).height(style.iconSize + 20.dp))
+                val shift by animateFloatAsState((dockShift[index] ?: 0) * dockSlotWidth, label = "dockShift")
+                // El corrimiento va solo en el ícono: la casilla (donde se suelta) no se mueve
+                SlotCell(key, Slot.Dock(index), appsByKey, folders, drag, onTapItem, itemMenu, emptyMenu, style.noLabel(),
+                    Modifier.weight(1f).height(style.iconSize + 20.dp), onEmptyTap,
+                    onDoubleTap = { gesture(Gesture.DOUBLE_TAP) }, onFolderSwipeUp = onFolderSwipeUp,
+                    shiftX = { shift })
             }
         }
 
@@ -307,6 +340,7 @@ private fun SlotCell(
     onEmptyTap: () -> Unit,
     onDoubleTap: () -> Unit,
     onFolderSwipeUp: ((String) -> Unit)?,
+    shiftX: () -> Float = { 0f },
 ) {
     val exists = key != null && when {
         Keys.isSettings(key) -> true
@@ -325,7 +359,7 @@ private fun SlotCell(
                 menu = itemMenu(key, slot),
                 onTap = { onTapItem(key) },
                 onSwipeUp = if (onFolderSwipeUp != null && Keys.isFolder(key)) ({ onFolderSwipeUp(key) }) else null,
-                modifier = Modifier.fillMaxWidth().alpha(if (hidden) 0f else 1f),
+                modifier = Modifier.fillMaxWidth().graphicsLayer { translationX = shiftX() }.alpha(if (hidden) 0f else 1f),
             ) {
                 ItemVisual(key, appsByKey, folders, style)
             }

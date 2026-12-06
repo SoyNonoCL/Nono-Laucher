@@ -243,7 +243,7 @@ fun LauncherScreen(viewModel: LauncherViewModel, homePresses: Int, homeWasVisibl
 
     // ----- Arrastrar y soltar -----
     val drag = remember { DragController() }
-    drag.onDrop = { key, source, target -> viewModel.drop(key, source, target) }
+    drag.onDrop = { key, source, target, side -> viewModel.drop(key, source, target, side) }
     /** true mientras arrastras algo que salió del cajón o de una carpeta (se esconden). */
     var overlaysHidden by remember { mutableStateOf(false) }
 
@@ -268,7 +268,9 @@ fun LauncherScreen(viewModel: LauncherViewModel, homePresses: Int, homeWasVisibl
         while (drag.isDragging) {
             delay(100)
             val x = drag.position.x
-            val dir = when {
+            // Con una carpeta abierta (reordenando) no se cambia de pantalla
+            val folderShowing = (openFolderId != null || openDrawerFolderId != null) && !overlaysHidden
+            val dir = if (folderShowing) 0 else when {
                 x < edge -> -1
                 screenWidth > 0 && x > screenWidth - edge -> 1
                 else -> 0
@@ -654,10 +656,11 @@ fun LauncherScreen(viewModel: LauncherViewModel, homePresses: Int, homeWasVisibl
                     onRename = { viewModel.renameFolder(folder.id, it) },
                     look = folderLook,
                     onDismiss = { keyboard?.hide(); openFolderId = null },
-                    onDragStarted = {
-                        keyboard?.hide()
-                        overlaysHidden = true
-                    },
+                    onDragStarted = { keyboard?.hide() },
+                    onReorder = { viewModel.reorderFolder(folder.id, it) },
+                    onSortAZ = { viewModel.sortFolderAZ(folder.id) },
+                    onLeave = { overlaysHidden = true },
+                    hidden = overlaysHidden,
                     modifier = Modifier.graphicsLayer { alpha = if (overlaysHidden) 0f else 1f },
                 )
             }
@@ -694,10 +697,11 @@ fun LauncherScreen(viewModel: LauncherViewModel, homePresses: Int, homeWasVisibl
                     onRename = { viewModel.renameDrawerFolder(drawerFolder.id, it) },
                     look = folderLook,
                     onDismiss = { keyboard?.hide(); openDrawerFolderId = null },
-                    onDragStarted = {
-                        keyboard?.hide()
-                        overlaysHidden = true
-                    },
+                    onDragStarted = { keyboard?.hide() },
+                    onReorder = { viewModel.reorderDrawerFolder(drawerFolder.id, it) },
+                    onSortAZ = { viewModel.sortDrawerFolderAZ(drawerFolder.id, drawerFolder.apps) },
+                    onLeave = { overlaysHidden = true },
+                    hidden = overlaysHidden,
                     modifier = Modifier.graphicsLayer { alpha = if (overlaysHidden) 0f else 1f },
                 )
             }

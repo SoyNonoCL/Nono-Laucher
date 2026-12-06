@@ -1,5 +1,6 @@
 package cl.nono.launcher
 
+import cl.nono.launcher.data.Reorder
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import android.app.Application
@@ -401,6 +402,7 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
     private fun rebuildAutoFolders() {
         autoFolders = if (!prefs.autoFolders) emptyList()
         else AutoFolders.build(apps, prefs.autoFolderExcluded, drawerFolders.values.flatMap { it.apps }.toSet())
+            .map { it.copy(apps = Reorder.applyOrder(it.apps, prefs.autoFolderOrder(it.id))) }
     }
 
     /** Pone en el escritorio los accesos directos que llegaron mientras estabas en otra app. */
@@ -519,8 +521,9 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
      * - app sobre carpeta → entra a la carpeta
      * - carpeta/ajustes sobre algo ocupado → intercambian lugar
      */
-    fun drop(key: String, source: DragSource, target: DropTarget) {
+    fun drop(key: String, source: DragSource, target: DropTarget, side: Int = 0) {
         when (target) {
+            is DropTarget.InFolder -> Unit   // lo maneja la carpeta abierta
             DropTarget.Uninstall -> appsByKey[key]?.let { uninstall(it) }
 
             DropTarget.Remove -> {
@@ -551,6 +554,19 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
                         is DragSource.FromFolder -> takeOutOfFolder(source.folderId, key)
                         DragSource.FromDrawer -> Unit
                     }
+                }
+
+                // Dock: soltar en el borde de un ícono = meterlo entre medio (los demás se corren)
+                if (slot is Slot.Dock && side != 0 && existing != null && existing != key) {
+                    val fromDock = (source as? DragSource.FromSlot)?.slot as? Slot.Dock
+                    val newDock = Reorder.dockInsert(d, key, slot.index, side, fromDock?.index)
+                    if (newDock == null) {
+                        toast("El dock está lleno: suéltala al centro de un ícono para hacer una carpeta")
+                        return@edit
+                    }
+                    if (fromDock == null) removeFromSource()
+                    for (i in d.indices) d[i] = newDock[i]
+                    return@edit
                 }
 
                 when {
@@ -597,6 +613,34 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun removeFromFolder(folderId: String, appKey: String) = edit { takeOutOfFolder(folderId, appKey) }
+
+    // ---------- Ordenar dentro de las carpetas ----------
+
+    /** Nuevo orden de una carpeta del escritorio. */
+    fun reorderFolder(folderId: String, order: List<String>) = edit {
+        val folder = f[folderId] ?: return@edit
+        f[folderId] = folder.copy(apps = Reorder.mergeSubset(folder.apps, order))
+    }
+
+    fun sortFolderAZ(folderId: String) {
+        val folder = folders[folderId] ?: return
+        reorderFolder(folderId, Reorder.alphabetical(folder.apps, ::labelOf))
+    }
+
+    /** Nuevo orden de una carpeta del cajón (propia o automática). [order] puede ser solo las de una pestaña. */
+    fun reorderDrawerFolder(folderId: String, order: List<String>) {
+        if (Keys.isAutoFolder(folderId)) {
+            val current = autoFolders.firstOrNull { it.id == folderId } ?: return
+            prefs.setAutoFolderOrder(folderId, Reorder.mergeSubset(current.apps, order))
+            rebuildAutoFolders()
+        } else editDrawerFolders {
+            val folder = this[folderId] ?: return@editDrawerFolders
+            this[folderId] = folder.copy(apps = Reorder.mergeSubset(folder.apps, order))
+        }
+    }
+
+    fun sortDrawerFolderAZ(folderId: String, visible: List<String>) =
+        reorderDrawerFolder(folderId, Reorder.alphabetical(visible, ::labelOf))
 
     fun renameFolder(folderId: String, name: String) = edit {
         val folder = f[folderId] ?: return@edit

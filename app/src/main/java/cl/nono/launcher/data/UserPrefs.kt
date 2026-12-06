@@ -257,6 +257,13 @@ class UserPrefs(context: Context) {
         get() = settings.getStringSet("auto_excluded", emptySet()).orEmpty()
         set(value) = settings.edit().putStringSet("auto_excluded", value).apply()
 
+    /** Orden que elegiste dentro de las carpetas automáticas (id → apps en orden). */
+    fun autoFolderOrder(id: String): List<String> =
+        settings.getString("auto_order_$id", null)?.split('\n')?.filter { it.isNotBlank() }.orEmpty()
+
+    fun setAutoFolderOrder(id: String, order: List<String>) =
+        settings.edit().putString("auto_order_$id", order.joinToString("\n")).apply()
+
     /** Categorías que creaste tú. */
     var customCategories: List<String>
         get() = settings.getString("custom_categories", null)?.split('\n')?.filter { it.isNotBlank() }.orEmpty()
