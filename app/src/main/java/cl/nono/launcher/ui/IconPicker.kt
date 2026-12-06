@@ -88,6 +88,12 @@ fun IconPickerDialog(
     onOriginal: () -> Unit,
     onReset: () -> Unit,
     onDismiss: () -> Unit,
+    /** Ícono que se muestra arriba (si no, el de la app). */
+    headerIcon: (@Composable () -> Unit)? = null,
+    /** Texto de la opción "original". */
+    originalLabel: Pair<String, String> = "Ícono original" to "El que trae la app",
+    /** Contenido extra antes de las opciones (galería de íconos de Nono). */
+    extra: (@Composable () -> Unit)? = null,
 ) {
     val context = LocalContext.current
     var packName by rememberSaveable { mutableStateOf<String?>(null) }
@@ -107,14 +113,15 @@ fun IconPickerDialog(
                         horizontalArrangement = Arrangement.Center,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Image(app.icon, contentDescription = null, modifier = Modifier.size(72.dp))
+                        if (headerIcon != null) headerIcon() else Image(app.icon, contentDescription = null, modifier = Modifier.size(72.dp))
                         Spacer(Modifier.width(16.dp))
                         Text(app.label, style = MaterialTheme.typography.titleLarge)
                     }
                     LazyColumn(Modifier.fillMaxSize()) {
                         item {
+                            extra?.invoke()
                             Option("Imagen de la galería", "Elige una foto o imagen", Icons.Default.Face, onPickGallery)
-                            Option("Ícono original", "El que trae la app", Icons.Default.Close, onOriginal)
+                            Option(originalLabel.first, originalLabel.second, Icons.Default.Close, onOriginal)
                             if (hasCustom) {
                                 Option("Quitar personalización", "Vuelve al pack general o al tema", Icons.Default.Refresh, onReset)
                             }

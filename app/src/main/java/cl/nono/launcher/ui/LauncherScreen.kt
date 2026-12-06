@@ -1,5 +1,10 @@
 package cl.nono.launcher.ui
 
+import androidx.compose.foundation.layout.Column
+import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.clickable
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.filled.Share
 import android.Manifest
 import android.app.Activity
@@ -410,7 +415,7 @@ fun LauncherScreen(viewModel: LauncherViewModel, homePresses: Int, homeWasVisibl
         val removeLabel = if (slot is Slot.Dock) "Quitar del dock" else "Quitar del escritorio"
         val remove = MenuAction(removeLabel, Icons.Default.Close) { viewModel.removeAt(slot) }
         return when {
-            Keys.isSettings(key) -> listOf(remove)
+            Keys.isSettings(key) -> listOf(changeIcon(viewModel.settingsAsApp), remove)
             Keys.isFolder(key) -> listOf(
                 MenuAction("Abrir y cambiar nombre", Icons.Default.Edit) { openFolderId = Keys.folderId(key) },
                 MenuAction("Eliminar carpeta", Icons.Default.Close) { viewModel.removeAt(slot) },
@@ -428,6 +433,7 @@ fun LauncherScreen(viewModel: LauncherViewModel, homePresses: Int, homeWasVisibl
         LocalBadges provides if (viewModel.badgesOn) badgeCounts else emptyMap(),
         LocalIconShape provides viewModel.iconShape,
         LocalBadgeLook provides viewModel.badgeLook,
+        LocalSettingsIcon provides viewModel.settingsIcon,
         LocalFolderIconStyle provides viewModel.folderLook.iconStyle,
         LocalMenuExtras provides MenuExtras(
             style = viewModel.menuStyle,
@@ -833,7 +839,37 @@ fun LauncherScreen(viewModel: LauncherViewModel, homePresses: Int, homeWasVisibl
     }
 
     iconFor?.let { app ->
+        val isSettings = Keys.isSettings(app.key)
         IconPickerDialog(
+            headerIcon = if (isSettings) ({ SettingsIconTile(viewModel.settingsIcon, 72.dp) }) else null,
+            originalLabel = if (isSettings) "Engranaje de Nono" to "El ícono de siempre" else "Ícono original" to "El que trae la app",
+            extra = if (!isSettings) null else ({
+                // Galería de íconos de Nono
+                Text(
+                    "Íconos de Nono",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                )
+                androidx.compose.foundation.lazy.LazyRow(
+                    contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    items(SettingsPresets.all.size) { i ->
+                        val p = SettingsPresets.all[i]
+                        Column(
+                            Modifier.width(72.dp).clip(RoundedCornerShape(16.dp))
+                                .clickable { viewModel.setSettingsPreset(p.id); iconFor = null }
+                                .padding(vertical = 6.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
+                            PresetTile(p, 52.dp)
+                            Text(p.label, fontSize = 11.sp, maxLines = 2, textAlign = androidx.compose.ui.text.style.TextAlign.Center, lineHeight = 13.sp)
+                        }
+                    }
+                }
+                HorizontalDivider(Modifier.padding(vertical = 8.dp))
+            }),
             app = app,
             hasCustom = viewModel.hasCustomIcon(app),
             onPickPack = { pack, name -> viewModel.setIconFromPack(app, pack, name); iconFor = null },

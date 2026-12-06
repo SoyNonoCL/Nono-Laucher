@@ -373,17 +373,7 @@ fun SettingsVisual(style: IconStyle) {
         modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Box(
-            modifier = Modifier.size(style.iconSize).clip(LocalIconShape.current.composeShape).background(colors.primaryContainer),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                imageVector = Icons.Default.Settings,
-                contentDescription = "Ajustes de Nono",
-                tint = colors.onPrimaryContainer,
-                modifier = Modifier.size(style.iconSize * 0.5f),
-            )
-        }
+        SettingsIconTile(LocalSettingsIcon.current, style.iconSize)
         ItemLabel("Ajustes", style)
     }
 }

@@ -18,8 +18,6 @@ import cl.nono.launcher.icons.material.Swipe
 import cl.nono.launcher.icons.material.Link
 import cl.nono.launcher.icons.material.Folder
 import cl.nono.launcher.icons.material.Apps
-import cl.nono.launcher.icons.material.Interests
-import cl.nono.launcher.icons.material.PhonelinkSetup
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Add
@@ -317,12 +315,12 @@ private fun MainPage(prefs: UserPrefs, resumeTick: Int, onBack: () -> Unit, open
             }
             return@PageScaffold
         }
-        NavItem("Ajustes del teléfono", "Wi-Fi, pantalla, batería, apps y más", Icons.Filled.PhonelinkSetup) {
+        NavItem("Ajustes del teléfono", "Wi-Fi, pantalla, batería, apps y más", Icons.Default.Settings) {
             LauncherIntents.phoneSettings(context)
         }
         SectionTitle("Personalizar")
         NavItem("Escritorio", "Distribución, \"De un vistazo\" con reloj, tamaño de íconos", Icons.Default.Home) { open(Page.HOME) }
-        NavItem("Íconos", "Forma, pack de íconos, íconos temáticos", Icons.Filled.Interests) { open(Page.ICONS) }
+        NavItem("Íconos", "Forma, pack de íconos, íconos temáticos", Icons.Default.Face) { open(Page.ICONS) }
         NavItem("Cajón de apps", "Columnas, barra A–Z, por páginas, pestañas", Icons.Filled.Apps) { open(Page.DRAWER) }
         NavItem("Carpetas", "Un toque abre la primera app, estilo del ícono y de la ventana", Icons.Filled.Folder) { open(Page.FOLDERS) }
         NavItem("Accesos directos", "Sitios web y ajustes del teléfono en el escritorio", Icons.Filled.Link) { open(Page.LINKS) }

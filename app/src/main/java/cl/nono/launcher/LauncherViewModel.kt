@@ -1,5 +1,7 @@
 package cl.nono.launcher
 
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.core.graphics.drawable.toBitmap
 import cl.nono.launcher.data.Reorder
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -383,6 +385,7 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Aplica tus nombres y categorías, y ordena alfabéticamente. */
     private fun applyCustomizations() {
+        reloadSettingsIcon()
         val labels = prefs.customLabels()
         val categories = prefs.categoryOverrides()
         val valid = AppCategories.ALL.toSet() + prefs.customCategories
@@ -905,11 +908,56 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    // ---------- Ícono de Ajustes de Nono (dock) ----------
+
+    var settingsIcon by mutableStateOf<cl.nono.launcher.ui.SettingsIconSpec>(cl.nono.launcher.ui.SettingsIconSpec.Preset(cl.nono.launcher.ui.SettingsPresets.DEFAULT))
+        private set
+
+    /** Para usar la pantalla "Cambiar ícono": se presenta como la app Ajustes (así los packs sugieren su ícono). */
+    val settingsAsApp: AppInfo by lazy {
+        AppInfo(
+            key = LauncherConfig.SETTINGS_KEY, label = "Ajustes de Nono", originalLabel = "Ajustes de Nono",
+            packageName = "com.android.settings",
+            component = android.content.ComponentName("com.android.settings", "com.android.settings.Settings"),
+            user = android.os.Process.myUserHandle(),
+            icon = androidx.compose.ui.graphics.ImageBitmap(1, 1),
+        )
+    }
+
+    fun setSettingsPreset(id: String) = setIconOverride(settingsAsApp, "preset:$id")
+
+    fun reloadSettingsIcon() {
+        val v = prefs.iconOverrides()[LauncherConfig.SETTINGS_KEY]
+        val ctx = getApplication<Application>()
+        viewModelScope.launch {
+            settingsIcon = withContext(Dispatchers.IO) {
+                val px = (56 * ctx.resources.displayMetrics.density).toInt()
+                val bmp: android.graphics.Bitmap? = when {
+                    v == null || v == ORIGINAL_ICON -> null
+                    v.startsWith("preset:") -> null
+                    v.startsWith("file:") -> CustomIcons.load(v.removePrefix("file:"))?.let {
+                        cl.nono.launcher.icons.IconRenderer.mask(android.graphics.Bitmap.createScaledBitmap(it, px, px, true), prefs.iconShape)
+                    }
+                    v.startsWith("pack:") -> v.removePrefix("pack:").split('|', limit = 2).let { x ->
+                        runCatching { cl.nono.launcher.icons.IconPackManager.loadDrawable(ctx, x[0], x.getOrElse(1) { "" })?.toBitmap(px, px) }.getOrNull()
+                    }
+                    else -> null
+                }
+                when {
+                    bmp != null -> cl.nono.launcher.ui.SettingsIconSpec.Picture(bmp.asImageBitmap())
+                    v?.startsWith("preset:") == true -> cl.nono.launcher.ui.SettingsIconSpec.Preset(v.removePrefix("preset:"))
+                    else -> cl.nono.launcher.ui.SettingsIconSpec.Preset(cl.nono.launcher.ui.SettingsPresets.DEFAULT)
+                }
+            }
+        }
+    }
+
     private fun setIconOverride(app: AppInfo, value: String?) {
         // Si había una imagen de galería, se borra el archivo viejo
         prefs.iconOverrides()[app.key]?.takeIf { it.startsWith("file:") && it != value }
             ?.let { CustomIcons.delete(it.removePrefix("file:")) }
         prefs.setIconOverride(app.key, value)
+        if (app.key == LauncherConfig.SETTINGS_KEY) { reloadSettingsIcon(); return }
         iconSignature = iconSignatureNow()
         refreshApps()
     }
