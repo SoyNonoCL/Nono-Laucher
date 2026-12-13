@@ -221,6 +221,7 @@ private val SETTINGS_INDEX = listOf(
     SettingEntry("Globitos de notificaciones", "Ajustes de Nono", Page.MAIN, "insignias badges numero"),
     SettingEntry("Acceso directo a un sitio web", "Accesos directos", Page.LINKS, "web pagina url link enlace"),
     SettingEntry("Acceso directo a un ajuste del teléfono", "Accesos directos", Page.LINKS, "wifi bluetooth bateria ajustes atajo"),
+    SettingEntry("Uso de RAM en De un vistazo", "Escritorio", Page.HOME, "memoria ram indicador recientes"),
     SettingEntry("Apps con globito", "Menú y globitos", Page.BADGE_APPS, "notificaciones filtrar spotify netflix promociones"),
     SettingEntry("Estilo de los globitos", "Menú y globitos", Page.MENU, "badges punto numero esquina color tamaño"),
     SettingEntry("Atajos de la app en el menú", "Menú y globitos", Page.MENU, "shortcuts mantener presionado"),
@@ -427,6 +428,8 @@ private fun HomePage(prefs: UserPrefs, onBack: () -> Unit) {
 
         SectionTitle("\"De un vistazo\"")
         SwitchSetting("Mostrar reloj", clock) { clock = it; prefs.showClock = it }
+        var ram by remember { mutableStateOf(prefs.showRam) }
+        SwitchSetting("Uso de RAM", ram, "Arriba a la derecha. Tócalo para abrir Recientes") { ram = it; prefs.showRam = it }
         if (clock) {
             Text("Diseño", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(start = 16.dp, top = 8.dp))
             Row(

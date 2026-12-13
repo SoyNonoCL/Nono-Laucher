@@ -1,5 +1,10 @@
 package cl.nono.launcher.ui
 
+import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.background
+import androidx.compose.ui.zIndex
+import cl.nono.launcher.data.RamInfo
 import androidx.lifecycle.repeatOnLifecycle
 import android.text.format.DateFormat
 import androidx.compose.foundation.Canvas
@@ -67,6 +72,8 @@ fun AtAGlance(
     style: GlanceStyle = GlanceStyle.PIXEL,
     showClock: Boolean = true,
     onClockClick: () -> Unit = {},
+    showRam: Boolean = false,
+    onRamClick: () -> Unit = {},
 ) {
     val context = LocalContext.current
     // Se actualiza cada vez que cambia el minuto
@@ -99,6 +106,8 @@ fun AtAGlance(
     val onWeather = { if (hasPermission) onWeatherClick() else onRequestPermission() }
 
     BoxWithConstraints(modifier.padding(horizontal = 12.dp)) {
+        // Uso de RAM, arriba a la derecha
+        if (showRam) RamIndicator(onRamClick, Modifier.align(Alignment.TopEnd).zIndex(1f))
         val density = LocalDensity.current
         val h = maxHeight
         val w = maxWidth
@@ -158,6 +167,47 @@ fun AtAGlance(
                     )
                 }
             }
+        }
+    }
+}
+
+/** "RAM 5,1 / 8 GB" con una barrita que se pone naranja o roja si falta memoria. */
+@Composable
+private fun RamIndicator(onClick: () -> Unit, modifier: Modifier) {
+    val context = LocalContext.current
+    val am = remember { context.getSystemService(android.app.ActivityManager::class.java) }
+    var ram by remember { mutableStateOf<RamInfo?>(null) }
+    // Se mide cada 15 s solo mientras Nono está a la vista (medirlo no gasta casi nada)
+    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    LaunchedEffect(lifecycleOwner) {
+        lifecycleOwner.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) {
+            while (true) {
+                val mi = android.app.ActivityManager.MemoryInfo()
+                runCatching { am?.getMemoryInfo(mi) }
+                ram = RamInfo.from(mi.totalMem, mi.availMem, mi.threshold, mi.lowMemory)
+                delay(15_000)
+            }
+        }
+    }
+    val r = ram ?: return
+    val barColor = when (r.level) {
+        RamInfo.Level.OK -> Color.White
+        RamInfo.Level.HIGH -> Color(0xFFFFB74D)
+        RamInfo.Level.CRITICAL -> Color(0xFFFF6B6B)
+    }
+    Column(
+        modifier
+            .clip(RoundedCornerShape(10.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 6.dp, vertical = 4.dp),
+        horizontalAlignment = Alignment.End,
+    ) {
+        Text(r.label(), style = WallpaperTextStyle.copy(fontSize = 12.sp, fontWeight = FontWeight.Medium), maxLines = 1)
+        Spacer(Modifier.height(3.dp))
+        Box(
+            Modifier.width(76.dp).height(4.dp).clip(RoundedCornerShape(2.dp)).background(Color.White.copy(alpha = 0.3f)),
+        ) {
+            Box(Modifier.fillMaxHeight().fillMaxWidth(r.fraction).clip(RoundedCornerShape(2.dp)).background(barColor))
         }
     }
 }

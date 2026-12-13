@@ -75,6 +75,11 @@ class UserPrefs(context: Context) {
         get() = bool("show_clock", true)
         set(value) = put("show_clock", value)
 
+    /** Indicador de uso de RAM en "De un vistazo". */
+    var showRam: Boolean
+        get() = bool("show_ram", true)
+        set(value) = put("show_ram", value)
+
     var iconShape: IconShape
         get() = IconShape.from(settings.getString("icon_shape", null))
         set(value) = settings.edit().putString("icon_shape", value.name).apply()

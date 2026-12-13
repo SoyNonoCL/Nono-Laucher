@@ -470,6 +470,8 @@ fun LauncherScreen(viewModel: LauncherViewModel, homePresses: Int, homeWasVisibl
                     style = viewModel.glanceStyle,
                     showClock = viewModel.showClock,
                     onClockClick = { LauncherIntents.clock(context) },
+                    showRam = viewModel.showRam,
+                    onRamClick = { cl.nono.launcher.gestures.SystemActions.recents(context) },
                 )
             },
             onTapItem = ::tapItem,
