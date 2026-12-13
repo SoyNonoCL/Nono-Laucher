@@ -43,7 +43,10 @@ android {
             if (nono != null) signingConfig = nono
         }
         release {
-            isMinifyEnabled = false
+            // R8: quita el código que no se usa (APK más chico, menos RAM, abre más rápido)
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             signingConfig = nono ?: signingConfigs.getByName("debug")
         }
     }
@@ -72,6 +75,7 @@ dependencies {
     implementation("androidx.activity:activity-compose:1.9.3")
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.8.7")
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.7")
+    implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.7")
 
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.foundation:foundation")

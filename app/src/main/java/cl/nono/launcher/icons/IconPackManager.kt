@@ -44,7 +44,10 @@ object IconPackManager {
     )
 
     private val parsedCache = HashMap<String, Parsed>()
-    private val bitmapCache = LruCache<String, ImageBitmap>(400)
+    /** Hasta ~8 MB de íconos de packs en memoria (se mide por tamaño, no por cantidad). */
+    private val bitmapCache = object : LruCache<String, ImageBitmap>(8 * 1024 * 1024) {
+        override fun sizeOf(key: String, value: ImageBitmap) = value.width * value.height * 4
+    }
 
     /** Packs instalados en el teléfono. */
     fun installed(context: Context): List<IconPack> {
@@ -167,4 +170,7 @@ object IconPackManager {
         parsedCache.clear()
         bitmapCache.evictAll()
     }
+
+    /** Nono quedó en segundo plano: se suelta la memoria de imágenes (los datos del pack se mantienen). */
+    fun trimCache() = bitmapCache.evictAll()
 }

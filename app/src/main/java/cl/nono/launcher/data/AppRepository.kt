@@ -39,7 +39,24 @@ class AppRepository(private val context: Context, private val prefs: UserPrefs) 
 
     private val launcherApps = context.getSystemService(LauncherApps::class.java)
     private val userManager = context.getSystemService(UserManager::class.java)
-    private val iconSizePx = (80 * context.resources.displayMetrics.density).toInt()
+    /** Tamaño en que se dibujan los íconos: el más grande que usas (escritorio o cajón), no el máximo posible. */
+    @Volatile private var iconSizePx = currentIconPx()
+
+    private fun currentIconPx(): Int {
+        val dp = maxOf(prefs.appearance(UserPrefs.HOME).iconSize, prefs.appearance(UserPrefs.DRAWER).iconSize, 50) + 4
+        return (dp.coerceAtMost(84) * context.resources.displayMetrics.density).toInt()
+    }
+
+    /** Íconos ya dibujados: así, cuando se actualiza una app, solo se vuelve a dibujar esa. */
+    private class CachedIcon(val pkg: String, val signature: String, val icon: ImageBitmap)
+    private val iconCache = HashMap<String, CachedIcon>()
+    private val dirtyPackages = HashSet<String>()
+
+    /** Una app cambió (se actualizó o cambió su ícono): su ícono se vuelve a dibujar. */
+    fun invalidatePackage(pkg: String) = synchronized(iconCache) { dirtyPackages += pkg }
+
+    /** Se cambió algo general (pack, forma, temáticos, tamaño): se redibujan todos. */
+    fun invalidateAllIcons() = synchronized(iconCache) { iconCache.clear() }
     private val me = Process.myUserHandle()
 
     /** Perfil de trabajo, si existe. */
@@ -65,8 +82,12 @@ class AppRepository(private val context: Context, private val prefs: UserPrefs) 
         val pack = prefs.iconPack
         val themed = prefs.themedIcons && ThemedIcons.supported
         val shape = prefs.iconShape
+        iconSizePx = currentIconPx()
+        val global = listOf(pack.orEmpty(), themed, if (themed) ThemedIcons.signature(context) else "", shape.name, iconSizePx).joinToString("|")
+        val dirty = synchronized(iconCache) { HashSet(dirtyPackages).also { dirtyPackages.clear() } }
+        val seen = HashSet<String>()
         val profiles = runCatching { launcherApps.profiles }.getOrDefault(listOf(me))
-        profiles.flatMap { user ->
+        val result = profiles.flatMap { user ->
             val isWork = user != me
             val serial = userManager.getSerialNumberForUser(user)
             runCatching { launcherApps.getActivityList(null, user) }.getOrDefault(emptyList())
@@ -77,6 +98,14 @@ class AppRepository(private val context: Context, private val prefs: UserPrefs) 
                     val category = AppCategories.classify(info.componentName.packageName, label, info.applicationInfo)
                     // Las apps personales mantienen la key de siempre (compatibilidad)
                     val key = if (isWork) "$component#$serial" else component
+                    val pkg = info.componentName.packageName
+                    val sig = global + "|" + overrides[key].orEmpty()
+                    seen += key
+                    val cached = synchronized(iconCache) { iconCache[key] }
+                    val icon = if (cached != null && cached.signature == sig && pkg !in dirty) cached.icon
+                    else resolveIcon(info, user, overrides[key], pack, themed, shape).also {
+                        synchronized(iconCache) { iconCache[key] = CachedIcon(pkg, sig, it) }
+                    }
                     AppInfo(
                         key = key,
                         label = label,
@@ -84,13 +113,16 @@ class AppRepository(private val context: Context, private val prefs: UserPrefs) 
                         packageName = info.componentName.packageName,
                         component = info.componentName,
                         user = user,
-                        icon = resolveIcon(info, user, overrides[key], pack, themed, shape),
+                        icon = icon,
                         isWork = isWork,
                         category = category,
                         autoCategory = category,
                     )
                 }
         }
+        // Se olvidan los íconos de apps desinstaladas
+        synchronized(iconCache) { iconCache.keys.retainAll(seen) }
+        result
     }
 
     /**
@@ -347,23 +379,23 @@ class AppRepository(private val context: Context, private val prefs: UserPrefs) 
 
     /** Avisa cuando se instala, desinstala o actualiza una app, o cambia el perfil de trabajo. */
     fun registerChanges(
-        onChange: () -> Unit,
+        onChange: (packages: List<String>) -> Unit,
         onAdded: (packageName: String, user: UserHandle) -> Unit = { _, _ -> },
     ): () -> Unit {
         val callback = object : LauncherApps.Callback() {
-            override fun onPackageRemoved(packageName: String, user: UserHandle) = onChange()
+            override fun onPackageRemoved(packageName: String, user: UserHandle) = onChange(listOf(packageName))
             override fun onPackageAdded(packageName: String, user: UserHandle) {
                 onAdded(packageName, user)
-                onChange()
+                onChange(listOf(packageName))
             }
-            override fun onPackageChanged(packageName: String, user: UserHandle) = onChange()
-            override fun onPackagesAvailable(packageNames: Array<out String>, user: UserHandle, replacing: Boolean) = onChange()
-            override fun onPackagesUnavailable(packageNames: Array<out String>, user: UserHandle, replacing: Boolean) = onChange()
+            override fun onPackageChanged(packageName: String, user: UserHandle) = onChange(listOf(packageName))
+            override fun onPackagesAvailable(packageNames: Array<out String>, user: UserHandle, replacing: Boolean) = onChange(packageNames.toList())
+            override fun onPackagesUnavailable(packageNames: Array<out String>, user: UserHandle, replacing: Boolean) = onChange(packageNames.toList())
         }
         launcherApps.registerCallback(callback, Handler(Looper.getMainLooper()))
 
         val receiver = object : BroadcastReceiver() {
-            override fun onReceive(c: Context, intent: Intent) = onChange()
+            override fun onReceive(c: Context, intent: Intent) = onChange(emptyList())
         }
         val filter = IntentFilter().apply {
             addAction(Intent.ACTION_MANAGED_PROFILE_ADDED)

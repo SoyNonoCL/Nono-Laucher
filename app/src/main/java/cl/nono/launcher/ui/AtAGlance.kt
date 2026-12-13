@@ -1,5 +1,6 @@
 package cl.nono.launcher.ui
 
+import androidx.lifecycle.repeatOnLifecycle
 import android.text.format.DateFormat
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
@@ -70,11 +71,15 @@ fun AtAGlance(
     val context = LocalContext.current
     // Se actualiza cada vez que cambia el minuto
     var now by remember { mutableStateOf(LocalDateTime.now()) }
-    LaunchedEffect(Unit) {
-        while (true) {
-            val t = LocalDateTime.now()
-            now = t
-            delay((60 - t.second) * 1000L - t.nano / 1_000_000 + 50)
+    // Solo corre mientras Nono está a la vista (con la pantalla apagada no despierta al teléfono)
+    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    LaunchedEffect(lifecycleOwner) {
+        lifecycleOwner.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) {
+            while (true) {
+                val t = LocalDateTime.now()
+                now = t
+                delay((60 - t.second) * 1000L - t.nano / 1_000_000 + 50)
+            }
         }
     }
     val is24 = remember { DateFormat.is24HourFormat(context) }

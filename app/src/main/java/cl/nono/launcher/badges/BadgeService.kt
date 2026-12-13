@@ -18,11 +18,21 @@ import kotlinx.coroutines.flow.asStateFlow
 class BadgeService : NotificationListenerService() {
 
     override fun onListenerConnected() = recount()
-    override fun onNotificationPosted(sbn: StatusBarNotification?) = recount()
-    override fun onNotificationRemoved(sbn: StatusBarNotification?) = recount()
-    override fun onNotificationRankingUpdate(rankingMap: RankingMap?) = recount()
+    // Android avisa muchas veces seguidas (por ejemplo, al llegar varios mensajes):
+    // se cuenta una sola vez, 400 ms después del último aviso.
+    private val handler = android.os.Handler(android.os.Looper.getMainLooper())
+    private val recountTask = Runnable { recount() }
+    private fun scheduleRecount() {
+        handler.removeCallbacks(recountTask)
+        handler.postDelayed(recountTask, 400)
+    }
+
+    override fun onNotificationPosted(sbn: StatusBarNotification?) = scheduleRecount()
+    override fun onNotificationRemoved(sbn: StatusBarNotification?) = scheduleRecount()
+    override fun onNotificationRankingUpdate(rankingMap: RankingMap?) = scheduleRecount()
 
     override fun onListenerDisconnected() {
+        handler.removeCallbacks(recountTask)
         Badges.update(emptyMap())
     }
 

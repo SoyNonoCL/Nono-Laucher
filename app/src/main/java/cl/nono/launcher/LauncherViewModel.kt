@@ -146,9 +146,11 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
     private val newlyInstalled = mutableListOf<Pair<String, android.os.UserHandle>>()
 
     private val unregisterChanges = repo.registerChanges(
-        onChange = {
-            IconPackManager.clearCache()
-            refreshApps()
+        onChange = { pkgs ->
+            pkgs.forEach(repo::invalidatePackage)
+            // Solo si se actualizó el pack de íconos hay que volver a leerlo
+            if (prefs.iconPack != null && prefs.iconPack in pkgs) { IconPackManager.clearCache(); repo.invalidateAllIcons() }
+            scheduleRefresh()
         },
         onAdded = { pkg, user -> if (prefs.addNewApps) newlyInstalled += pkg to user },
     )
@@ -285,6 +287,7 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
             prefs.themedIcons.toString(),
             if (prefs.themedIcons) ThemedIcons.signature(app) else "",
             prefs.iconOverrides().hashCode().toString(),
+            maxOf(prefs.appearance(UserPrefs.HOME).iconSize, prefs.appearance(UserPrefs.DRAWER).iconSize).toString(),
         ).joinToString("|")
     }
 
@@ -356,6 +359,33 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         store.savePages(p, spec.columns, spec.rows)
         store.saveDock(d)
         fitWidgets()
+    }
+
+    // ---------- Ahorro: no trabajar cuando Nono no está a la vista ----------
+
+    private var visible = false
+    private var pendingRefresh = false
+    private var refreshJob: kotlinx.coroutines.Job? = null
+
+    /** Lo llama la pantalla principal al aparecer (onStart) y al esconderse (onStop). */
+    fun setVisible(v: Boolean) {
+        visible = v
+        if (v && pendingRefresh) { pendingRefresh = false; refreshApps() }
+    }
+
+    /**
+     * Una app se instaló o actualizó. Si Nono está escondido (por ejemplo, Play Store actualizando
+     * de noche), se espera a que vuelvas al inicio; si está a la vista, se juntan los cambios seguidos.
+     */
+    private fun scheduleRefresh() {
+        if (!visible) { pendingRefresh = true; return }
+        refreshJob?.cancel()
+        refreshJob = viewModelScope.launch { delay(600); refreshApps() }
+    }
+
+    /** Android pide memoria: se sueltan las cachés que se pueden volver a armar. */
+    fun onTrimMemory(level: Int) {
+        if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN) IconPackManager.trimCache()
     }
 
     fun refreshApps() {
@@ -863,7 +893,8 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         if (!weatherEnabled) { weather = null; return }
         if (!hasLocationPermission()) return
         val now = System.currentTimeMillis()
-        if (!force && weather != null && now - lastWeatherFetch < 30 * 60 * 1000) return
+        // El clima se pide como mucho una vez por hora (ahorra ubicación e internet)
+        if (!force && weather != null && now - lastWeatherFetch < 60 * 60 * 1000) return
         lastWeatherFetch = now
         viewModelScope.launch {
             WeatherRepository.fetch(getApplication())?.let { weather = it }

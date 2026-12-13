@@ -47,11 +47,18 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         WidgetHub.startListening(this)   // para que los widgets se actualicen
+        viewModel.setVisible(true)
     }
 
     override fun onStop() {
         super.onStop()
         WidgetHub.stopListening(this)
+        viewModel.setVisible(false)
+    }
+
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        viewModel.onTrimMemory(level)
     }
 
     override fun onDestroy() {
