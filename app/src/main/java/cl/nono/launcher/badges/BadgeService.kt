@@ -47,10 +47,16 @@ class BadgeService : NotificationListenerService() {
             // Fijas (música, descargas) y resúmenes de grupo no cuentan
             if (n.flags and Notification.FLAG_ONGOING_EVENT != 0) continue
             if (n.flags and Notification.FLAG_GROUP_SUMMARY != 0) continue
+            // Promociones, recomendaciones, música, descargas: no cuentan aunque la app tenga globito
+            if (n.category != null && n.category in BadgeFilter.ignoredCategories) continue
             // La app o el canal pueden pedir no mostrar globito
             if (ranking != null) {
                 val r = Ranking()
-                if (ranking.getRanking(sbn.key, r) && !r.canShowBadge()) continue
+                if (ranking.getRanking(sbn.key, r)) {
+                    if (!r.canShowBadge()) continue
+                    // Avisos "mínimos" (ni siquiera aparecen en la barra): no cuentan
+                    if (r.importance in 1..android.app.NotificationManager.IMPORTANCE_MIN) continue
+                }
             }
             val serial = runCatching { userManager.getSerialNumberForUser(sbn.user) }.getOrDefault(0L)
             val key = Badges.key(sbn.packageName, if (sbn.user == android.os.Process.myUserHandle()) null else serial)

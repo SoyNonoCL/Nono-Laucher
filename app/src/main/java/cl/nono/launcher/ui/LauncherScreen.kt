@@ -430,7 +430,11 @@ fun LauncherScreen(viewModel: LauncherViewModel, homePresses: Int, homeWasVisibl
     }
 
     CompositionLocalProvider(
-        LocalBadges provides if (viewModel.badgesOn) badgeCounts else emptyMap(),
+        LocalBadges provides remember(badgeCounts, viewModel.badgeAllowed, viewModel.badgesOn) {
+            if (!viewModel.badgesOn) emptyMap()
+            // Solo las apps con globito (las carpetas suman solo esas)
+            else badgeCounts.filterKeys { it.substringBefore('#') in viewModel.badgeAllowed }
+        },
         LocalIconShape provides viewModel.iconShape,
         LocalBadgeLook provides viewModel.badgeLook,
         LocalSettingsIcon provides viewModel.settingsIcon,

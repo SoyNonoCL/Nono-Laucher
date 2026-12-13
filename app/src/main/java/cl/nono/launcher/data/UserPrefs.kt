@@ -264,6 +264,14 @@ class UserPrefs(context: Context) {
     fun setAutoFolderOrder(id: String, order: List<String>) =
         settings.edit().putString("auto_order_$id", order.joinToString("\n")).apply()
 
+    /** Globitos: apps que activaste o quitaste a mano (por paquete). */
+    var badgeForcedOn: Set<String>
+        get() = settings.getStringSet("badge_on", emptySet())!!.toSet()
+        set(v) = settings.edit().putStringSet("badge_on", v).apply()
+    var badgeForcedOff: Set<String>
+        get() = settings.getStringSet("badge_off", emptySet())!!.toSet()
+        set(v) = settings.edit().putStringSet("badge_off", v).apply()
+
     /** Categorías que creaste tú. */
     var customCategories: List<String>
         get() = settings.getString("custom_categories", null)?.split('\n')?.filter { it.isNotBlank() }.orEmpty()

@@ -168,6 +168,10 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         private set
     var badgeLook by mutableStateOf(prefs.badgeLook)
         private set
+
+    /** Paquetes que llevan globito (mensajería, correo, calendario… o los que elegiste). */
+    var badgeAllowed by mutableStateOf<Set<String>>(emptySet())
+        private set
     var searchTap by mutableStateOf(prefs.searchTap)
         private set
     var drawerOptions by mutableStateOf(prefs.drawerOptions)
@@ -383,6 +387,15 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         refreshJob = viewModelScope.launch { delay(600); refreshApps() }
     }
 
+    private fun updateBadgeAllowed() {
+        val on = prefs.badgeForcedOn
+        val off = prefs.badgeForcedOff
+        val cats = prefs.categoryOverrides()
+        badgeAllowed = rawApps.filter {
+            cl.nono.launcher.badges.BadgeFilter.allowed(it.packageName, cats[it.key] ?: it.autoCategory, on, off)
+        }.mapTo(HashSet()) { it.packageName }
+    }
+
     /** Android pide memoria: se sueltan las cachés que se pueden volver a armar. */
     fun onTrimMemory(level: Int) {
         if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN) IconPackManager.trimCache()
@@ -416,6 +429,7 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
     /** Aplica tus nombres y categorías, y ordena alfabéticamente. */
     private fun applyCustomizations() {
         reloadSettingsIcon()
+        updateBadgeAllowed()
         val labels = prefs.customLabels()
         val categories = prefs.categoryOverrides()
         val valid = AppCategories.ALL.toSet() + prefs.customCategories

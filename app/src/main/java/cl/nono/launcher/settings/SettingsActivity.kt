@@ -1,5 +1,6 @@
 package cl.nono.launcher.settings
 
+import androidx.compose.material3.OutlinedTextField
 import cl.nono.launcher.icons.material.Style
 import cl.nono.launcher.icons.material.FolderOpen
 import cl.nono.launcher.icons.material.EventRepeat
@@ -182,6 +183,7 @@ private enum class Page(val title: String) {
     GESTURES("Gestos"),
     FOLDERS("Carpetas"),
     LINKS("Accesos directos"),
+    BADGE_APPS("Apps con globito"),
 }
 
 /** Lo que encuentra el buscador de Ajustes. */
@@ -219,6 +221,7 @@ private val SETTINGS_INDEX = listOf(
     SettingEntry("Globitos de notificaciones", "Ajustes de Nono", Page.MAIN, "insignias badges numero"),
     SettingEntry("Acceso directo a un sitio web", "Accesos directos", Page.LINKS, "web pagina url link enlace"),
     SettingEntry("Acceso directo a un ajuste del teléfono", "Accesos directos", Page.LINKS, "wifi bluetooth bateria ajustes atajo"),
+    SettingEntry("Apps con globito", "Menú y globitos", Page.BADGE_APPS, "notificaciones filtrar spotify netflix promociones"),
     SettingEntry("Estilo de los globitos", "Menú y globitos", Page.MENU, "badges punto numero esquina color tamaño"),
     SettingEntry("Atajos de la app en el menú", "Menú y globitos", Page.MENU, "shortcuts mantener presionado"),
     SettingEntry("Estilo del menú", "Menú y globitos", Page.MENU, "lista iconos popup"),
@@ -261,7 +264,8 @@ private fun SettingsRoot(resumeTick: Int, startPage: String?, onExit: () -> Unit
         Page.DRAWER -> DrawerPage(prefs, onBack = back, open = { page = it })
         Page.HIDDEN -> HiddenAppsPage(prefs, onBack = { if (first == Page.HIDDEN) onExit() else page = Page.DRAWER })
         Page.BACKUP -> BackupPage(prefs, onBack = back)
-        Page.MENU -> MenuBadgesPage(prefs, onBack = back)
+        Page.MENU -> MenuBadgesPage(prefs, onBack = back, onOpenApps = { page = Page.BADGE_APPS })
+        Page.BADGE_APPS -> BadgeAppsPage(prefs, onBack = { if (first == Page.BADGE_APPS) onExit() else page = Page.MENU })
         Page.GESTURES -> GesturesPage(prefs, onBack = back)
         Page.FOLDERS -> FoldersPage(prefs, onBack = back)
         Page.LINKS -> LinksPage(prefs, onBack = back)
@@ -1005,7 +1009,7 @@ private fun HiddenAppsPage(prefs: UserPrefs, onBack: () -> Unit) {
 // =====================================================================
 
 @Composable
-private fun MenuBadgesPage(prefs: UserPrefs, onBack: () -> Unit) {
+private fun MenuBadgesPage(prefs: UserPrefs, onBack: () -> Unit, onOpenApps: () -> Unit = {}) {
     var style by remember { mutableStateOf(prefs.menuStyle) }
     var shortcuts by remember { mutableStateOf(prefs.showAppShortcuts) }
     var badge by remember { mutableStateOf(prefs.badgeLook) }
@@ -1017,6 +1021,11 @@ private fun MenuBadgesPage(prefs: UserPrefs, onBack: () -> Unit) {
         }
         ChoiceRow("Estilo de las opciones", MenuStyle.entries, style, { it.label }) { style = it; prefs.menuStyle = it }
         SectionTitle("Globitos de notificaciones")
+        NavItem(
+            "Apps con globito",
+            "Mensajería, llamadas, correo, calendario y tareas. Toca para sumar o quitar apps",
+            Icons.Default.Notifications,
+        ) { onOpenApps() }
         ChoiceRow("Tipo", BadgeKind.entries, badge.kind, { it.label }) { saveBadge(badge.copy(kind = it)) }
         ChoiceRow("Esquina", BadgeCorner.entries, badge.corner, { it.label }) { saveBadge(badge.copy(corner = it)) }
         ChoiceRow("Tamaño", BadgeSize.entries, badge.size, { it.label }) { saveBadge(badge.copy(size = it)) }
@@ -1233,5 +1242,78 @@ private fun LinksPage(prefs: UserPrefs, onBack: () -> Unit) {
             confirmButton = { TextButton(onClick = { linkStore.remove(link.id); links = linkStore.all(); deleting = null }) { Text("Eliminar") } },
             dismissButton = { TextButton(onClick = { deleting = null }) { Text("Cancelar") } },
         )
+    }
+}
+
+// =====================================================================
+//  Apps con globito
+// =====================================================================
+
+@Composable
+private fun BadgeAppsPage(prefs: UserPrefs, onBack: () -> Unit) {
+    val context = LocalContext.current
+    var on by remember { mutableStateOf(prefs.badgeForcedOn) }
+    var off by remember { mutableStateOf(prefs.badgeForcedOff) }
+    var query by remember { mutableStateOf("") }
+    // Una fila por app (si está en ambos perfiles, una sola: el ajuste es por app)
+    val apps by produceState<List<cl.nono.launcher.data.AppInfo>?>(null) {
+        value = cl.nono.launcher.data.AppRepository(context, prefs).loadApps().let { list ->
+            val labels = prefs.customLabels()
+            val cats = prefs.categoryOverrides()
+            list.filter { !it.isWork || list.none { p -> !p.isWork && p.packageName == it.packageName } }
+                .distinctBy { it.packageName }
+                .map { it.copy(label = labels[it.key] ?: it.originalLabel, category = cats[it.key] ?: it.autoCategory) }
+                .sortedBy { it.label.lowercase() }
+        }
+    }
+    fun isOn(a: cl.nono.launcher.data.AppInfo) =
+        cl.nono.launcher.badges.BadgeFilter.allowed(a.packageName, a.category, on, off)
+    fun set(a: cl.nono.launcher.data.AppInfo, value: Boolean) {
+        val auto = cl.nono.launcher.badges.BadgeFilter.allowedByDefault(a.packageName, a.category)
+        on = if (value && !auto) on + a.packageName else on - a.packageName
+        off = if (!value && auto) off + a.packageName else off - a.packageName
+        prefs.badgeForcedOn = on
+        prefs.badgeForcedOff = off
+    }
+
+    PageScaffold(Page.BADGE_APPS.title, onBack, preview = null) {
+        Hint("Por defecto llevan globito las apps de mensajería, llamadas, SMS, correo, calendario y tareas. Los avisos de promociones, recomendaciones, música y descargas nunca cuentan.")
+        OutlinedTextField(
+            value = query,
+            onValueChange = { query = it },
+            singleLine = true,
+            label = { Text("Buscar app") },
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+        )
+        if (on.isNotEmpty() || off.isNotEmpty()) {
+            NavItem("Volver a lo automático", "Borra los cambios que hiciste app por app", Icons.Filled.RestartAlt) {
+                on = emptySet(); off = emptySet()
+                prefs.badgeForcedOn = on; prefs.badgeForcedOff = off
+            }
+        }
+        val list = apps
+        if (list == null) {
+            Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) {
+                androidx.compose.material3.CircularProgressIndicator()
+            }
+        } else {
+            val q = query.trim().lowercase()
+            val shown = list.filter { q.isEmpty() || it.label.lowercase().contains(q) }
+            val (withBadge, without) = shown.partition { isOn(it) }
+            listOf("Con globito (${withBadge.size})" to withBadge, "Sin globito (${without.size})" to without).forEach { (title, group) ->
+                if (group.isEmpty()) return@forEach
+                SectionTitle(title)
+                group.forEach { app ->
+                    val manual = app.packageName in on || app.packageName in off
+                    ListItem(
+                        headlineContent = { Text(app.label) },
+                        supportingContent = { Text(app.category + if (manual) " · elegido por ti" else " · automático") },
+                        leadingContent = { Image(app.icon, null, Modifier.size(36.dp)) },
+                        trailingContent = { Switch(checked = isOn(app), onCheckedChange = { set(app, it) }) },
+                        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                    )
+                }
+            }
+        }
     }
 }
