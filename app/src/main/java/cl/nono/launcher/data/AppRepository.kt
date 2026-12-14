@@ -1,5 +1,6 @@
 package cl.nono.launcher.data
 
+import androidx.compose.ui.graphics.asAndroidBitmap
 import android.content.ComponentName
 import android.content.BroadcastReceiver
 import android.content.Context
@@ -55,6 +56,18 @@ class AppRepository(private val context: Context, private val prefs: UserPrefs) 
     /** Una app cambió (se actualizó o cambió su ícono): su ícono se vuelve a dibujar. */
     fun invalidatePackage(pkg: String) = synchronized(iconCache) { dirtyPackages += pkg }
 
+    /** ¿Ícono completamente transparente? Se miran 49 puntos repartidos. */
+    private fun isBlank(img: ImageBitmap): Boolean {
+        val b = runCatching { img.asAndroidBitmap() }.getOrNull() ?: return true
+        if (b.isRecycled || b.width < 2 || b.height < 2) return true
+        for (i in 1..7) for (j in 1..7) {
+            val x = b.width * i / 8
+            val y = b.height * j / 8
+            if ((runCatching { b.getPixel(x, y) }.getOrDefault(0) ushr 24) != 0) return false
+        }
+        return true
+    }
+
     /** Se cambió algo general (pack, forma, temáticos, tamaño): se redibujan todos. */
     fun invalidateAllIcons() = synchronized(iconCache) { iconCache.clear() }
     private val me = Process.myUserHandle()
@@ -103,8 +116,16 @@ class AppRepository(private val context: Context, private val prefs: UserPrefs) 
                     seen += key
                     val cached = synchronized(iconCache) { iconCache[key] }
                     val icon = if (cached != null && cached.signature == sig && pkg !in dirty) cached.icon
-                    else resolveIcon(info, user, overrides[key], pack, themed, shape).also {
-                        synchronized(iconCache) { iconCache[key] = CachedIcon(pkg, sig, it) }
+                    else {
+                        // Si el dibujo salió vacío (pasa a veces con poca memoria), se usa el ícono de siempre
+                        // y no se guarda en caché, para volver a intentarlo en la próxima carga
+                        val drawn = runCatching { resolveIcon(info, user, overrides[key], pack, themed, shape) }.getOrNull()
+                        if (drawn != null && !isBlank(drawn)) {
+                            drawn.also { synchronized(iconCache) { iconCache[key] = CachedIcon(pkg, sig, it) } }
+                        } else {
+                            runCatching { info.getBadgedIcon(0).toBitmap(iconSizePx, iconSizePx).asImageBitmap() }.getOrNull()
+                                ?.takeIf { !isBlank(it) } ?: drawn ?: androidx.compose.ui.graphics.ImageBitmap(1, 1)
+                        }
                     }
                     AppInfo(
                         key = key,

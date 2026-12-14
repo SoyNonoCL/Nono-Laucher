@@ -408,8 +408,24 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN) IconPackManager.trimCache()
     }
 
+    /** Una sola carga a la vez: dos cargas juntas dibujaban los mismos íconos al mismo tiempo y a veces salían vacíos. */
+    private val refreshMutex = kotlinx.coroutines.sync.Mutex()
+
     fun refreshApps() {
         viewModelScope.launch {
+            // Si ya hay una carga en curso y otra esperando, esta sobra
+            if (refreshMutex.isLocked && refreshQueued) return@launch
+            refreshQueued = refreshMutex.isLocked
+            refreshMutex.lock()
+            refreshQueued = false
+            try { doRefreshApps() } finally { refreshMutex.unlock() }
+        }
+    }
+
+    @Volatile private var refreshQueued = false
+
+    private suspend fun doRefreshApps() {
+        run {
             rawApps = repo.loadApps()
             rawShortcuts = repo.loadShortcuts()
             linkSignature = linkStore.signature()
@@ -867,7 +883,8 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Si desinstalaste una app, desaparece del escritorio, del dock y de las carpetas. */
     private fun removeUninstalled() {
-        if (appsByKey.isEmpty()) return
+        // Si Android entregó la lista vacía (pasa al arrancar o con poca memoria), no se borra nada
+        if (rawApps.isEmpty() || appsByKey.isEmpty()) return
         val valid = appsByKey.keys
         // Si el perfil de trabajo está en pausa, sus apps pueden no aparecer: no las borramos
         val shortcutsVisible = repo.canUseShortcuts()
