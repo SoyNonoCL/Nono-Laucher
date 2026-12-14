@@ -752,9 +752,7 @@ fun LauncherScreen(viewModel: LauncherViewModel, homePresses: Int, homeWasVisibl
                             MenuAction("Añadir al escritorio", Icons.Default.Add) { viewModel.addToHome(app) },
                             rename(app),
                         changeIcon(app),
-                            appInfo(app),
-                            uninstall(app),
-                        )
+                        ) + if (app.isLink || app.isShortcut) emptyList() else listOf(appInfo(app), uninstall(app))
                     },
                     onRename = { viewModel.renameDrawerFolder(drawerFolder.id, it) },
                     look = folderLook,

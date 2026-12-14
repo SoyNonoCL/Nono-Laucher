@@ -106,6 +106,11 @@ class UserPrefs(context: Context) {
                 .putBoolean("pixel_depth", o.depth).putBoolean("pixel_drawer", o.drawer).apply()
         }
 
+    /** Carpeta JW en el cajón (sitios oficiales + apps JW y de estudio). */
+    var jwFolder: Boolean
+        get() = bool("jw_folder", true)
+        set(v) = put("jw_folder", v)
+
     // ---------- Android 17 / Moto ----------
     /** Vibraciones suaves como en Pixel. */
     var haptics: Boolean

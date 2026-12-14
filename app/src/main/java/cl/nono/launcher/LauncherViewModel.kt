@@ -313,6 +313,7 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Cada vez que vuelves a la pantalla de inicio. */
     fun onResume() {
+        ensureJwLinks()
         weatherEnabled = prefs.weatherEnabled
         glanceStyle = prefs.glanceStyle
         showClock = prefs.showClock
@@ -468,9 +469,24 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun rebuildAutoFolders() {
-        autoFolders = if (!prefs.autoFolders) emptyList()
-        else AutoFolders.build(apps, prefs.autoFolderExcluded, drawerFolders.values.flatMap { it.apps }.toSet())
+        val inManual = drawerFolders.values.flatMap { it.apps }.toSet()
+        val excluded = prefs.autoFolderExcluded
+        // Carpeta JW: va primero y no depende de las carpetas por marca
+        val jw = if (!prefs.jwFolder) null else cl.nono.launcher.data.JwFolder.build(
+            apps, cl.nono.launcher.data.JwFolder.linkKeys(getApplication()).filter { it in appsByKey }, excluded, inManual,
+        )
+        val brands = if (!prefs.autoFolders) emptyList()
+        else AutoFolders.build(apps.filterNot { jw != null && it.key in jw.apps }, excluded, inManual)
+        autoFolders = (listOfNotNull(jw) + brands)
             .map { it.copy(apps = Reorder.applyOrder(it.apps, prefs.autoFolderOrder(it.id))) }
+    }
+
+    /** Crea (una vez) los accesos a los sitios de la carpeta JW. */
+    private fun ensureJwLinks() {
+        if (!prefs.jwFolder) return
+        viewModelScope.launch {
+            if (cl.nono.launcher.data.JwFolder.ensureLinks(getApplication())) refreshApps()
+        }
     }
 
     /** Pone en el escritorio los accesos directos que llegaron mientras estabas en otra app. */
@@ -1122,6 +1138,7 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
 
     // Va al final: así todo lo de arriba ya existe cuando se cargan las apps
     init {
+        ensureJwLinks()
         // Carga el escritorio y lo ajusta a la grilla elegida (también mueve
         // lo que hubiera en la fila de "De un vistazo")
         val (cols, _) = store.savedDims()

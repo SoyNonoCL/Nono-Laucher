@@ -248,6 +248,7 @@ private val SETTINGS_INDEX = listOf(
     SettingEntry("Botón Inicio otra vez", "Gestos", Page.GESTURES, "home buscar"),
     SettingEntry("Accesibilidad de Nono", "Gestos", Page.GESTURES, "servicio recientes"),
     SettingEntry("Qué abre la barra de búsqueda", "Escritorio › Barra de búsqueda", Page.HOME, "google nono buscador calculadora"),
+    SettingEntry("Carpeta JW", "Cajón de apps", Page.DRAWER, "jw testigos jehova jworg biblioteca wol hub stream"),
     SettingEntry("Barra A–Z", "Cajón de apps", Page.DRAWER, "letras alfabeto"),
     SettingEntry("Cajón por páginas", "Cajón de apps", Page.DRAWER, "horizontal paginas"),
     SettingEntry("Categorías como pestañas", "Cajón de apps", Page.DRAWER, "filtros tabs"),
@@ -656,6 +657,10 @@ private fun DrawerPage(prefs: UserPrefs, onBack: () -> Unit, open: (Page) -> Uni
         SwitchSetting("Carpetas primero", opts.foldersFirst, "Si lo apagas, se mezclan por nombre con las apps") { saveOpts(opts.copy(foldersFirst = it)) }
         SwitchSetting("Abrir el teclado", opts.showKeyboard, "Al abrir el cajón, listo para buscar") { saveOpts(opts.copy(showKeyboard = it)) }
         SectionTitle("Organización")
+        var jw by remember { mutableStateOf(prefs.jwFolder) }
+        SwitchSetting("Carpeta JW", jw, "Sitios oficiales (JW.ORG, Biblioteca en línea, Videos, Hub, Stream, Donaciones) y tus apps JW y de estudio") {
+            jw = it; prefs.jwFolder = it
+        }
         SwitchSetting("Carpetas automáticas por marca", autoFolders, "Google, Microsoft, Motorola y Meta") {
             autoFolders = it; prefs.autoFolders = it
         }
