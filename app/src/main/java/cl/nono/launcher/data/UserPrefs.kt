@@ -85,6 +85,22 @@ class UserPrefs(context: Context) {
         get() = bool("show_media", true)
         set(value) = put("show_media", value)
 
+    // ---------- Fondo del día ----------
+    var dailyWallpaper: Boolean
+        get() = bool("daily_wallpaper", false)
+        set(v) = put("daily_wallpaper", v)
+    var dailyWallpaperSource: cl.nono.launcher.wallpapers.DailySource
+        get() = runCatching { cl.nono.launcher.wallpapers.DailySource.valueOf(settings.getString("daily_wallpaper_source", null) ?: "") }
+            .getOrDefault(cl.nono.launcher.wallpapers.DailySource.NONO)
+        set(v) = put("daily_wallpaper_source", v.name)
+    var dailyWallpaperTarget: cl.nono.launcher.wallpapers.WallpaperTarget
+        get() = runCatching { cl.nono.launcher.wallpapers.WallpaperTarget.valueOf(settings.getString("daily_wallpaper_target", null) ?: "") }
+            .getOrDefault(cl.nono.launcher.wallpapers.WallpaperTarget.HOME)
+        set(v) = put("daily_wallpaper_target", v.name)
+    var dailyWallpaperWifiOnly: Boolean
+        get() = bool("daily_wallpaper_wifi", true)
+        set(v) = put("daily_wallpaper_wifi", v)
+
     var iconShape: IconShape
         get() = IconShape.from(settings.getString("icon_shape", null))
         set(value) = settings.edit().putString("icon_shape", value.name).apply()

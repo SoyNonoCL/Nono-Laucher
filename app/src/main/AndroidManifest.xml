@@ -12,6 +12,9 @@
     <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" />
     <!-- Gesto "deslizar hacia abajo" → bajar las notificaciones -->
     <uses-permission android:name="android.permission.EXPAND_STATUS_BAR" />
+    <!-- Fondos de Nono -->
+    <uses-permission android:name="android.permission.SET_WALLPAPER" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
 
     <!-- Android 11+: declara que necesitamos ver todas las apps con ícono -->
     <queries>

@@ -1,5 +1,7 @@
 package cl.nono.launcher
 
+import kotlinx.coroutines.launch
+import androidx.lifecycle.lifecycleScope
 import android.content.Intent
 import android.graphics.Color
 import android.os.Bundle
@@ -49,6 +51,8 @@ class MainActivity : ComponentActivity() {
         WidgetHub.startListening(this)   // para que los widgets se actualicen
         viewModel.setVisible(true)
         cl.nono.launcher.media.MediaHub.start(this)   // solo escucha lo que suena mientras Nono está a la vista
+        // Fondo del día (si está activado y aún no se cambió hoy)
+        lifecycleScope.launch { cl.nono.launcher.wallpapers.WallpaperApplier.maybeDaily(applicationContext) }
     }
 
     override fun onStop() {

@@ -1,5 +1,12 @@
 package cl.nono.launcher.settings
 
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.unit.sp
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.material3.OutlinedTextField
 import cl.nono.launcher.icons.material.Style
 import cl.nono.launcher.icons.material.FolderOpen
@@ -184,6 +191,7 @@ private enum class Page(val title: String) {
     FOLDERS("Carpetas"),
     LINKS("Accesos directos"),
     BADGE_APPS("Apps con globito"),
+    WALLPAPERS("Fondos de Nono"),
 }
 
 /** Lo que encuentra el buscador de Ajustes. */
@@ -242,7 +250,8 @@ private val SETTINGS_INDEX = listOf(
     SettingEntry("Fondo y columnas de la carpeta", "Carpetas", Page.FOLDERS, "ventana esquinas"),
     SettingEntry("Buscar actualizaciones", "Ajustes de Nono", Page.MAIN, "version actualizar"),
     SettingEntry("Ajustes del teléfono", "Ajustes de Nono", Page.MAIN, "android sistema"),
-    SettingEntry("Fondo de pantalla", "Ajustes de Nono", Page.MAIN, "wallpaper"),
+    SettingEntry("Fondo de pantalla", "Fondos de Nono", Page.WALLPAPERS, "wallpaper fotos nasa espacio"),
+    SettingEntry("Fondo del día", "Fondos de Nono", Page.WALLPAPERS, "cambiar automatico diario wallpaper"),
     SettingEntry("Restablecer nombres de apps", "Ajustes de Nono", Page.MAIN, "renombrar"),
 )
 
@@ -267,6 +276,7 @@ private fun SettingsRoot(resumeTick: Int, startPage: String?, onExit: () -> Unit
         Page.HIDDEN -> HiddenAppsPage(prefs, onBack = { if (first == Page.HIDDEN) onExit() else page = Page.DRAWER })
         Page.BACKUP -> BackupPage(prefs, onBack = back)
         Page.MENU -> MenuBadgesPage(prefs, onBack = back, onOpenApps = { page = Page.BADGE_APPS })
+        Page.WALLPAPERS -> WallpapersPage(prefs, onBack = back)
         Page.BADGE_APPS -> BadgeAppsPage(prefs, onBack = { if (first == Page.BADGE_APPS) onExit() else page = Page.MENU })
         Page.GESTURES -> GesturesPage(prefs, onBack = back)
         Page.FOLDERS -> FoldersPage(prefs, onBack = back)
@@ -332,7 +342,7 @@ private fun MainPage(prefs: UserPrefs, resumeTick: Int, onBack: () -> Unit, open
         NavItem("Accesos directos", "Sitios web y ajustes del teléfono en el escritorio", Icons.Filled.Link) { open(Page.LINKS) }
         NavItem("Gestos", "Deslizar, doble toque, dos dedos, pellizcar, botón Inicio", Icons.Filled.Swipe) { open(Page.GESTURES) }
         NavItem("Menú y globitos", "Atajos de cada app, estilo del menú y de los globitos", Icons.Filled.NotificationsActive) { open(Page.MENU) }
-        NavItem("Fondo de pantalla", null, Icons.Filled.Wallpaper) { LauncherIntents.wallpaper(context) }
+        NavItem("Fondo de pantalla", "Fotos libres, espacio (NASA), fondos creados por Nono y fondo del día", Icons.Filled.Wallpaper) { open(Page.WALLPAPERS) }
         NavItem("Copia de seguridad y restaurar", "Guarda, comparte o recupera toda tu configuración", Icons.Filled.Backup) { open(Page.BACKUP) }
 
         SectionTitle("Notificaciones")
@@ -1323,5 +1333,218 @@ private fun BadgeAppsPage(prefs: UserPrefs, onBack: () -> Unit) {
                 }
             }
         }
+    }
+}
+
+// =====================================================================
+//  Fondos de Nono
+// =====================================================================
+
+private sealed interface WallChoice {
+    data class Online(val w: cl.nono.launcher.wallpapers.OnlineWallpaper) : WallChoice
+    data class Nono(val spec: cl.nono.launcher.wallpapers.GeneratedWallpapers.Spec) : WallChoice
+}
+
+@Composable
+private fun WallpapersPage(prefs: UserPrefs, onBack: () -> Unit) {
+    val context = LocalContext.current
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    var tab by rememberSaveable { mutableStateOf(0) }
+    var chosen by remember { mutableStateOf<WallChoice?>(null) }
+    val (sw, sh) = remember { cl.nono.launcher.wallpapers.WallpaperApplier.screenSize(context) }
+
+    // Fotos y espacio: se cargan por páginas
+    val photos = remember { androidx.compose.runtime.mutableStateListOf<cl.nono.launcher.wallpapers.OnlineWallpaper>() }
+    val space = remember { androidx.compose.runtime.mutableStateListOf<cl.nono.launcher.wallpapers.OnlineWallpaper>() }
+    var photoPage by remember { mutableStateOf((1..25).random()) }
+    var spaceTopic by remember { mutableStateOf(0) }
+    var loading by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var nonoBatch by remember { mutableStateOf(0) }
+
+    fun loadMore() {
+        if (loading) return
+        loading = true; error = null
+        scope.launch {
+            runCatching {
+                if (tab == 0) { photos += cl.nono.launcher.wallpapers.OnlineWallpapers.photos(photoPage, sw, sh); photoPage = photoPage % 33 + 1 }
+                else if (tab == 1) {
+                    val topics = cl.nono.launcher.wallpapers.OnlineWallpapers.spaceTopics
+                    space += cl.nono.launcher.wallpapers.OnlineWallpapers.space(topics[spaceTopic % topics.size], 1 + spaceTopic / topics.size)
+                    spaceTopic++
+                }
+            }.onFailure { error = "No se pudo cargar. Revisa tu conexión a internet." }
+            loading = false
+        }
+    }
+    LaunchedEffect(tab) { if ((tab == 0 && photos.isEmpty()) || (tab == 1 && space.isEmpty())) loadMore() }
+    DisposableEffect(Unit) { onDispose { cl.nono.launcher.wallpapers.OnlineWallpapers.freeMemory() } }
+
+    PageScaffold(Page.WALLPAPERS.title, onBack, preview = null) {
+        // ----- Fondo del día -----
+        var daily by remember { mutableStateOf(prefs.dailyWallpaper) }
+        SwitchSetting("Fondo del día", daily, "Cambia el fondo cada mañana, la primera vez que vuelves al inicio") {
+            daily = it; prefs.dailyWallpaper = it
+        }
+        if (daily) {
+            var src by remember { mutableStateOf(prefs.dailyWallpaperSource) }
+            ChoiceRow("De dónde", cl.nono.launcher.wallpapers.DailySource.entries, src, { it.label }) { src = it; prefs.dailyWallpaperSource = it }
+            var target by remember { mutableStateOf(prefs.dailyWallpaperTarget) }
+            ChoiceRow("Dónde se pone", cl.nono.launcher.wallpapers.WallpaperTarget.entries, target, { it.label }) { target = it; prefs.dailyWallpaperTarget = it }
+            if (src != cl.nono.launcher.wallpapers.DailySource.NONO) {
+                var wifi by remember { mutableStateOf(prefs.dailyWallpaperWifiOnly) }
+                SwitchSetting("Solo con Wi-Fi", wifi, "Para no gastar datos móviles (una foto pesa 1–5 MB)") { wifi = it; prefs.dailyWallpaperWifiOnly = it }
+            }
+        }
+
+        // ----- Galería -----
+        SectionTitle("Elegir un fondo")
+        androidx.compose.material3.TabRow(selectedTabIndex = tab, containerColor = Color.Transparent) {
+            listOf("Fotos", "Espacio", "Creados por Nono").forEachIndexed { i, t ->
+                androidx.compose.material3.Tab(selected = tab == i, onClick = { tab = i }, text = { Text(t) })
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+        val license = when (tab) {
+            0 -> cl.nono.launcher.wallpapers.OnlineWallpaper.Source.PHOTOS.license
+            1 -> cl.nono.launcher.wallpapers.OnlineWallpaper.Source.SPACE.license
+            else -> "Dibujados en tu teléfono: sin internet y sin derechos de nadie. La primera paleta usa tus colores."
+        }
+        Hint(license)
+
+        val tiles: List<WallChoice> = when (tab) {
+            0 -> photos.map { WallChoice.Online(it) }
+            1 -> space.map { WallChoice.Online(it) }
+            else -> (0..nonoBatch).flatMap { cl.nono.launcher.wallpapers.GeneratedWallpapers.catalog(context, it) }.map { WallChoice.Nono(it) }
+        }
+        tiles.chunked(3).forEach { row ->
+            Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                row.forEach { t ->
+                    Box(
+                        Modifier.weight(1f).aspectRatio(9f / 19f).padding(vertical = 4.dp)
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                            .clickable { chosen = t },
+                    ) { WallThumb(t) }
+                }
+                repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
+            }
+        }
+        error?.let { Hint(it) }
+        Box(Modifier.fillMaxWidth().padding(12.dp), contentAlignment = Alignment.Center) {
+            if (loading) androidx.compose.material3.CircularProgressIndicator()
+            else androidx.compose.material3.OutlinedButton(onClick = { if (tab == 2) nonoBatch++ else loadMore() }) {
+                Text(if (tab == 2) "Crear más" else "Cargar más")
+            }
+        }
+        NavItem("Otros fondos del teléfono", "Abre el selector de fondos de Android", Icons.Filled.Wallpaper) { LauncherIntents.wallpaper(context) }
+    }
+
+    chosen?.let { c -> WallPreviewDialog(c, onDismiss = { chosen = null }) }
+}
+
+@Composable
+private fun WallThumb(t: WallChoice) {
+    val context = LocalContext.current
+    val img by produceState<androidx.compose.ui.graphics.ImageBitmap?>(
+        (t as? WallChoice.Online)?.let { cl.nono.launcher.wallpapers.OnlineWallpapers.cachedThumb(it.w.thumbUrl) }, t,
+    ) {
+        if (value != null) return@produceState
+        value = when (t) {
+            is WallChoice.Online -> cl.nono.launcher.wallpapers.OnlineWallpapers.thumb(t.w.thumbUrl)
+            is WallChoice.Nono -> kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                cl.nono.launcher.wallpapers.GeneratedWallpapers.render(context, t.spec, 180, 380).asImageBitmap()
+            }
+        }
+    }
+    img?.let { Image(it, null, contentScale = androidx.compose.ui.layout.ContentScale.Crop, modifier = Modifier.fillMaxSize()) }
+}
+
+@Composable
+private fun WallPreviewDialog(c: WallChoice, onDismiss: () -> Unit) {
+    val context = LocalContext.current
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val (sw, sh) = remember { cl.nono.launcher.wallpapers.WallpaperApplier.screenSize(context) }
+    var full by remember { mutableStateOf<android.graphics.Bitmap?>(null) }
+    var failed by remember { mutableStateOf(false) }
+    var applying by remember { mutableStateOf(false) }
+    var askWhere by remember { mutableStateOf(false) }
+    LaunchedEffect(c) {
+        full = runCatching {
+            when (c) {
+                is WallChoice.Online -> cl.nono.launcher.wallpapers.OnlineWallpapers.full(c.w.fullUrl, sh)
+                is WallChoice.Nono -> kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                    cl.nono.launcher.wallpapers.GeneratedWallpapers.render(context, c.spec, sw, sh)
+                }
+            }
+        }.getOrNull()
+        failed = full == null
+    }
+    androidx.compose.ui.window.Dialog(onDismissRequest = onDismiss, properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)) {
+        Box(Modifier.fillMaxSize().background(Color.Black)) {
+            val bmp = full
+            if (bmp != null) {
+                val ib = remember(bmp) { bmp.asImageBitmap() }
+                Image(ib, null, contentScale = androidx.compose.ui.layout.ContentScale.Crop, modifier = Modifier.fillMaxSize())
+            } else if (!failed) {
+                androidx.compose.material3.CircularProgressIndicator(Modifier.align(Alignment.Center), color = Color.White)
+            } else {
+                Text("No se pudo bajar la imagen", color = Color.White, modifier = Modifier.align(Alignment.Center))
+            }
+            // Créditos
+            Column(
+                Modifier.align(Alignment.TopStart).fillMaxWidth().background(Color.Black.copy(alpha = 0.45f))
+                    .statusBarsPadding().padding(16.dp),
+            ) {
+                when (c) {
+                    is WallChoice.Online -> {
+                        Text(c.w.title, color = Color.White, maxLines = 2, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)
+                        Text(c.w.credit, color = Color.White.copy(alpha = 0.8f), fontSize = 12.sp)
+                    }
+                    is WallChoice.Nono -> {
+                        Text(c.spec.style.label + " · " + cl.nono.launcher.wallpapers.GeneratedWallpapers.paletteName(c.spec.palette, context), color = Color.White, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)
+                        Text("Creado por Nono", color = Color.White.copy(alpha = 0.8f), fontSize = 12.sp)
+                    }
+                }
+            }
+            Row(
+                Modifier.align(Alignment.BottomCenter).fillMaxWidth().navigationBarsPadding().padding(20.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                androidx.compose.material3.OutlinedButton(onClick = onDismiss, modifier = Modifier.weight(1f)) { Text("Cerrar", color = Color.White) }
+                androidx.compose.material3.Button(
+                    onClick = { askWhere = true },
+                    enabled = bmp != null && !applying,
+                    modifier = Modifier.weight(1f),
+                ) { Text(if (applying) "Aplicando…" else "Aplicar") }
+            }
+        }
+    }
+    if (askWhere) {
+        AlertDialog(
+            onDismissRequest = { askWhere = false },
+            title = { Text("¿Dónde lo pongo?") },
+            text = {
+                Column {
+                    cl.nono.launcher.wallpapers.WallpaperTarget.entries.forEach { t ->
+                        Text(
+                            t.label,
+                            modifier = Modifier.fillMaxWidth().clickable {
+                                askWhere = false
+                                val bmp = full ?: return@clickable
+                                applying = true
+                                scope.launch {
+                                    val ok = cl.nono.launcher.wallpapers.WallpaperApplier.apply(context, bmp, t)
+                                    applying = false
+                                    android.widget.Toast.makeText(context, if (ok) "Fondo aplicado" else "No se pudo aplicar el fondo", android.widget.Toast.LENGTH_SHORT).show()
+                                    if (ok) onDismiss()
+                                }
+                            }.padding(vertical = 14.dp),
+                        )
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { askWhere = false }) { Text("Cancelar") } },
+        )
     }
 }
