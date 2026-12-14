@@ -80,6 +80,11 @@ class UserPrefs(context: Context) {
         get() = bool("show_ram", true)
         set(value) = put("show_ram", value)
 
+    /** Control multimedia en "De un vistazo". */
+    var showMedia: Boolean
+        get() = bool("show_media", true)
+        set(value) = put("show_media", value)
+
     var iconShape: IconShape
         get() = IconShape.from(settings.getString("icon_shape", null))
         set(value) = settings.edit().putString("icon_shape", value.name).apply()

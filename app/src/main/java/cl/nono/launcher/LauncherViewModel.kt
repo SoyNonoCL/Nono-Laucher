@@ -172,6 +172,8 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
     /** Paquetes que llevan globito (mensajería, correo, calendario… o los que elegiste). */
     var showRam by mutableStateOf(prefs.showRam)
         private set
+    var showMedia by mutableStateOf(prefs.showMedia)
+        private set
 
     var badgeAllowed by mutableStateOf<Set<String>>(emptySet())
         private set
@@ -317,6 +319,7 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         glanceStyle = prefs.glanceStyle
         showClock = prefs.showClock
         showRam = prefs.showRam
+        showMedia = prefs.showMedia
         iconShape = prefs.iconShape
         badgesOn = prefs.badgesEnabled && Badges.hasPermission(getApplication())
         if (badgesOn) Badges.reconnect(getApplication())

@@ -74,6 +74,7 @@ fun AtAGlance(
     onClockClick: () -> Unit = {},
     showRam: Boolean = false,
     onRamClick: () -> Unit = {},
+    media: cl.nono.launcher.media.NowPlaying? = null,
 ) {
     val context = LocalContext.current
     // Se actualiza cada vez que cambia el minuto
@@ -105,15 +106,30 @@ fun AtAGlance(
     }
     val onWeather = { if (hasPermission) onWeatherClick() else onRequestPermission() }
 
+    // El minuto que corre también sirve para esconder el control 10 min después de pausar
+    val mediaShown = media != null && remember(media, now) { media.shouldShow() }
+
     BoxWithConstraints(modifier.padding(horizontal = 12.dp)) {
-        // Uso de RAM, arriba a la derecha
-        if (showRam) RamIndicator(onRamClick, Modifier.align(Alignment.TopEnd).zIndex(1f))
         val density = LocalDensity.current
         val h = maxHeight
         val w = maxWidth
         fun sp(d: Dp): TextUnit = with(density) { d.toSp() }
+        val tall = h >= 150.dp
+        // Uso de RAM, arriba a la derecha (con música en una sola fila no hay espacio)
+        if (showRam && (!mediaShown || tall)) RamIndicator(onRamClick, Modifier.align(Alignment.TopEnd).zIndex(1f))
 
         when {
+            // Algo sonando: la hora arriba (si hay espacio) y el control multimedia
+            mediaShown && tall -> Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center) {
+                if (showClock) Clickable(onClockClick) {
+                    Text(time, style = WallpaperTextStyle.copy(fontSize = sp(h * 0.24f).coerceMax(56f), fontWeight = FontWeight.Normal, lineHeight = sp(h * 0.27f).coerceMax(60f)))
+                }
+                InfoLine(date, weatherText, onDateClick, onWeather, sp(h * 0.08f).coerceMax(15f))
+                Spacer(Modifier.height(6.dp))
+                MediaCard(media!!, Modifier.fillMaxWidth().weight(1f, fill = false).height(96.dp))
+            }
+            mediaShown -> MediaCard(media!!, Modifier.fillMaxSize().padding(vertical = 4.dp))
+
             !showClock -> DateAndWeather(date, weatherText, onDateClick, onWeather, sp(h * 0.22f).coerceMax(24f), Alignment.Start)
 
             style == GlanceStyle.PIXEL -> Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center) {

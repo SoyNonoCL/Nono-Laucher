@@ -141,6 +141,7 @@ fun LauncherScreen(viewModel: LauncherViewModel, homePresses: Int, homeWasVisibl
     val keyboard = LocalSoftwareKeyboardController.current
     val update by UpdateController.state.collectAsState()
     val badgeCounts by Badges.counts.collectAsState()
+    val nowPlaying by cl.nono.launcher.media.MediaHub.nowPlaying.collectAsState()
     var screenWidth by remember { mutableIntStateOf(0) }
 
     // ----- Widgets -----
@@ -471,6 +472,7 @@ fun LauncherScreen(viewModel: LauncherViewModel, homePresses: Int, homeWasVisibl
                     showClock = viewModel.showClock,
                     onClockClick = { LauncherIntents.clock(context) },
                     showRam = viewModel.showRam,
+                    media = if (viewModel.showMedia) nowPlaying else null,
                     onRamClick = { cl.nono.launcher.gestures.SystemActions.recents(context) },
                 )
             },

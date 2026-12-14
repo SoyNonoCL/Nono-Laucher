@@ -48,12 +48,14 @@ class MainActivity : ComponentActivity() {
         super.onStart()
         WidgetHub.startListening(this)   // para que los widgets se actualicen
         viewModel.setVisible(true)
+        cl.nono.launcher.media.MediaHub.start(this)   // solo escucha lo que suena mientras Nono está a la vista
     }
 
     override fun onStop() {
         super.onStop()
         WidgetHub.stopListening(this)
         viewModel.setVisible(false)
+        cl.nono.launcher.media.MediaHub.stop()
     }
 
     override fun onTrimMemory(level: Int) {
