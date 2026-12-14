@@ -37,7 +37,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
 
         setContent {
-            NonoTheme(pixel = viewModel.pixelStyle) {
+            NonoTheme(pixel = viewModel.pixelOptions) {
                 LauncherScreen(viewModel = viewModel, homePresses = homePresses, homeWasVisible = { homeWasVisible })
             }
         }
@@ -89,7 +89,27 @@ class MainActivity : ComponentActivity() {
             android.content.pm.ActivityInfo.SCREEN_ORIENTATION_USER
         else
             android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+        applyRefreshRate(cl.nono.launcher.data.UserPrefs(this).highRefresh)
         viewModel.onResume()
+    }
+
+    /**
+     * Pantalla fluida: pide el modo de pantalla con más Hz (120 en tu Moto) a la misma resolución.
+     * Apagado: Android decide (puede bajar a 60 Hz para ahorrar).
+     */
+    private fun applyRefreshRate(high: Boolean) {
+        runCatching {
+            val d = if (android.os.Build.VERSION.SDK_INT >= 30) display else @Suppress("DEPRECATION") windowManager.defaultDisplay
+            val current = d?.mode ?: return
+            val best = d.supportedModes
+                .filter { it.physicalWidth == current.physicalWidth && it.physicalHeight == current.physicalHeight }
+                .maxByOrNull { it.refreshRate }
+            val attrs = window.attributes
+            attrs.preferredDisplayModeId = if (high && best != null) best.modeId else 0
+            window.attributes = attrs
+            // Android 15+: que el sistema no baje los Hz por su cuenta mientras Nono está a la vista
+            if (android.os.Build.VERSION.SDK_INT >= 35) window.isFrameRatePowerSavingsBalanced = !high
+        }
     }
 
     override fun onNewIntent(intent: Intent) {

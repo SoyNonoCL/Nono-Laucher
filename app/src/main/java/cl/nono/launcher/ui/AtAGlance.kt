@@ -73,6 +73,7 @@ fun AtAGlance(
     showClock: Boolean = true,
     onClockClick: () -> Unit = {},
     showRam: Boolean = false,
+    showSwap: Boolean = true,
     onRamClick: () -> Unit = {},
     media: cl.nono.launcher.media.NowPlaying? = null,
     mediaAppIcon: androidx.compose.ui.graphics.ImageBitmap? = null,
@@ -117,7 +118,7 @@ fun AtAGlance(
         fun sp(d: Dp): TextUnit = with(density) { d.toSp() }
         val tall = h >= 150.dp
         // Uso de RAM, arriba a la derecha (con música en una sola fila no hay espacio)
-        if (showRam && (!mediaShown || tall)) RamIndicator(onRamClick, Modifier.align(Alignment.TopEnd).zIndex(1f))
+        if (showRam && (!mediaShown || tall)) RamIndicator(onRamClick, showSwap, Modifier.align(Alignment.TopEnd).zIndex(1f))
 
         when {
             // Algo sonando: la hora arriba (si hay espacio) y el control multimedia
@@ -190,7 +191,7 @@ fun AtAGlance(
 
 /** "RAM 5,1 / 8 GB" con una barrita que se pone naranja o roja si falta memoria. */
 @Composable
-private fun RamIndicator(onClick: () -> Unit, modifier: Modifier) {
+private fun RamIndicator(onClick: () -> Unit, showSwap: Boolean, modifier: Modifier) {
     val context = LocalContext.current
     val am = remember { context.getSystemService(android.app.ActivityManager::class.java) }
     var ram by remember { mutableStateOf<RamInfo?>(null) }
@@ -201,7 +202,12 @@ private fun RamIndicator(onClick: () -> Unit, modifier: Modifier) {
             while (true) {
                 val mi = android.app.ActivityManager.MemoryInfo()
                 runCatching { am?.getMemoryInfo(mi) }
-                ram = RamInfo.from(mi.totalMem, mi.availMem, mi.threshold, mi.lowMemory)
+                val base = RamInfo.from(mi.totalMem, mi.availMem, mi.threshold, mi.lowMemory)
+                // RAM Boost: /proc/meminfo se lee en segundo plano (es un archivo chico)
+                val (swapUsed, swapTotal) = if (showSwap) kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    runCatching { RamInfo.parseSwap(java.io.File("/proc/meminfo").readText()) }.getOrDefault(0L to 0L)
+                } else 0L to 0L
+                ram = base.copy(swapUsedBytes = swapUsed, swapTotalBytes = swapTotal)
                 delay(15_000)
             }
         }
@@ -220,6 +226,7 @@ private fun RamIndicator(onClick: () -> Unit, modifier: Modifier) {
         horizontalAlignment = Alignment.End,
     ) {
         Text(r.label(), style = WallpaperTextStyle.copy(fontSize = 12.sp, fontWeight = FontWeight.Medium), maxLines = 1)
+        r.swapLabel()?.let { Text(it, style = WallpaperTextStyle.copy(fontSize = 10.sp), maxLines = 1) }
         Spacer(Modifier.height(3.dp))
         Box(
             Modifier.width(76.dp).height(4.dp).clip(RoundedCornerShape(2.dp)).background(Color.White.copy(alpha = 0.3f)),

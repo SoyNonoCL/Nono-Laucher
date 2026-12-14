@@ -35,6 +35,9 @@ jobs:
           mkdir -p keystore
           echo "$NONO_KEYSTORE_B64" | base64 -d > keystore/nono.jks
 
+      - name: SDK de Android 17
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.0" > /dev/null
+
       - name: Número de versión
         run: echo "NONO_VERSION_CODE=$((100 + GITHUB_RUN_NUMBER))" >> "$GITHUB_ENV"
 

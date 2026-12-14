@@ -18,7 +18,7 @@ import org.json.JSONObject
 object PixelStyle {
 
     fun apply(prefs: UserPrefs) {
-        if (!prefs.pixelStyle) prefs.pixelBackup = backup(prefs).toString()
+        ensureBackup(prefs)
         prefs.iconShape = IconShape.CIRCLE
         prefs.showClock = false   // Pixel: fecha y clima, sin reloj grande
         prefs.homeLook = prefs.homeLook.copy(
@@ -31,12 +31,14 @@ object PixelStyle {
         prefs.folderLook = prefs.folderLook.copy(background = FolderBackground.THEME, radius = 28, iconStyle = FolderIconStyle.GRID, showName = true)
         prefs.menuStyle = MenuStyle.ICONS
         prefs.showSuggestions = true
+        prefs.pixelOptions = cl.nono.launcher.PixelOptions(font = true, searchBar = true, depth = true, drawer = true)
         prefs.pixelStyle = true
     }
 
     /** Vuelve a como tenías todo antes del Estilo Pixel. */
     fun restore(prefs: UserPrefs) {
         prefs.pixelStyle = false
+        prefs.pixelOptions = cl.nono.launcher.PixelOptions()
         val o = runCatching { JSONObject(prefs.pixelBackup ?: return) }.getOrNull() ?: return
         fun <T : Enum<T>> e(values: Array<T>, key: String, def: T) = values.firstOrNull { it.name == o.optString(key) } ?: def
         prefs.iconShape = IconShape.from(o.optString("shape"))
@@ -62,6 +64,18 @@ object PixelStyle {
         prefs.menuStyle = e(MenuStyle.values(), "menu", MenuStyle.LIST)
         prefs.showSuggestions = o.optBoolean("suggestions", true)
     }
+
+    /** Guarda tus ajustes actuales la primera vez que tocas algo del Estilo Pixel. */
+    fun ensureBackup(prefs: UserPrefs) {
+        if (prefs.pixelStyle) return
+        val current = prefs.pixelOptions   // se fija antes, para que las partes no tocadas sigan como estaban
+        prefs.pixelBackup = backup(prefs).toString()
+        prefs.pixelOptions = current
+        prefs.pixelStyle = true
+    }
+
+    /** Lo que tenías antes, para apagar una parte sola. */
+    fun saved(prefs: UserPrefs): JSONObject = runCatching { JSONObject(prefs.pixelBackup ?: "{}") }.getOrDefault(JSONObject())
 
     private fun backup(prefs: UserPrefs) = JSONObject().apply {
         put("shape", prefs.iconShape.name)

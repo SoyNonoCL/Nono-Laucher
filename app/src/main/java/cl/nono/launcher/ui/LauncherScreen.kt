@@ -113,6 +113,7 @@ import kotlin.math.roundToInt
 fun LauncherScreen(viewModel: LauncherViewModel, homePresses: Int, homeWasVisible: () -> Boolean = { false }) {
     val context = LocalContext.current
     var searchOpen by rememberSaveable { mutableStateOf(false) }
+    val haptics = rememberNonoHaptics(viewModel.haptics)
     val density = LocalDensity.current
     var drawerOpen by rememberSaveable { mutableStateOf(false) }
     var openFolderId by rememberSaveable { mutableStateOf<String?>(null) }
@@ -249,7 +250,9 @@ fun LauncherScreen(viewModel: LauncherViewModel, homePresses: Int, homeWasVisibl
 
     // ----- Arrastrar y soltar -----
     val drag = remember { DragController() }
-    drag.onDrop = { key, source, target, side -> viewModel.drop(key, source, target, side) }
+    drag.onDrop = { key, source, target, side -> haptics.confirm(); viewModel.drop(key, source, target, side) }
+    // Vibración suave al abrir el cajón
+    LaunchedEffect(drawerOpen) { if (drawerOpen) haptics.gestureStart() }
     /** true mientras arrastras algo que salió del cajón o de una carpeta (se esconden). */
     var overlaysHidden by remember { mutableStateOf(false) }
 
@@ -387,7 +390,10 @@ fun LauncherScreen(viewModel: LauncherViewModel, homePresses: Int, homeWasVisibl
     }
 
     // Botón "Atrás": cierra carpeta/cajón; nunca cierra el launcher
-    BackHandler {
+    // ----- Volver atrás con vista previa (Android 14+): lo que está arriba se achica siguiendo tu dedo -----
+    var backProgress by remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
+    var backFromLeft by remember { mutableStateOf(true) }
+    fun doBack() {
         when {
             editingWidget != null -> editingWidget = null
             pickerOpen -> pickerOpen = false
@@ -396,6 +402,35 @@ fun LauncherScreen(viewModel: LauncherViewModel, homePresses: Int, homeWasVisibl
             openDrawerFolderId != null -> openDrawerFolderId = null
             else -> closeAll()
         }
+    }
+    androidx.activity.compose.PredictiveBackHandler { events ->
+        try {
+            events.collect { e ->
+                backProgress = e.progress
+                backFromLeft = e.swipeEdge == androidx.activity.BackEventCompat.EDGE_LEFT
+            }
+            haptics.tick()
+            doBack()
+        } catch (e: kotlin.coroutines.cancellation.CancellationException) {
+            throw e
+        } finally {
+            backProgress = 0f
+        }
+    }
+    // Qué capa recibe la vista previa (la de más arriba)
+    val backTop = when {
+        searchOpen -> "search"
+        openFolderId != null || openDrawerFolderId != null -> "folder"
+        drawerOpen -> "drawer"
+        else -> null
+    }
+    fun Modifier.backPreview(layer: String): Modifier = if (backTop != layer) this else graphicsLayer {
+        val p = backProgress
+        val s = 1f - 0.1f * p
+        scaleX = s; scaleY = s
+        translationX = (if (backFromLeft) 1f else -1f) * 16.dp.toPx() * p
+        shape = androidx.compose.foundation.shape.RoundedCornerShape((32 * p).dp)
+        clip = p > 0f
     }
 
     // ----- Menús (mantener presionado) -----
@@ -439,6 +474,7 @@ fun LauncherScreen(viewModel: LauncherViewModel, homePresses: Int, homeWasVisibl
         LocalIconShape provides viewModel.iconShape,
         LocalBadgeLook provides viewModel.badgeLook,
         LocalSettingsIcon provides viewModel.settingsIcon,
+        LocalNonoHaptics provides haptics,
         LocalFolderIconStyle provides viewModel.folderLook.iconStyle,
         LocalMenuExtras provides MenuExtras(
             style = viewModel.menuStyle,
@@ -451,7 +487,7 @@ fun LauncherScreen(viewModel: LauncherViewModel, homePresses: Int, homeWasVisibl
     ) {
     // Pixel: el escritorio se aleja un poco mientras se abre el cajón
     val homeDepth by androidx.compose.animation.core.animateFloatAsState(
-        if (viewModel.pixelStyle && drawerOpen && !overlaysHidden) 1f else 0f, label = "depth",
+        if (viewModel.pixelOptions.depth && drawerOpen && !overlaysHidden) 1f else 0f, label = "depth",
     )
     Box(Modifier.fillMaxSize().onSizeChanged { screenWidth = it.width }) {
         HomeScreen(
@@ -480,6 +516,7 @@ fun LauncherScreen(viewModel: LauncherViewModel, homePresses: Int, homeWasVisibl
                     showClock = viewModel.showClock,
                     onClockClick = { LauncherIntents.clock(context) },
                     showRam = viewModel.showRam,
+                    showSwap = viewModel.showSwap,
                     media = if (viewModel.showMedia) nowPlaying else null,
                     mediaAppIcon = nowPlaying?.packageName?.let { p -> viewModel.apps.firstOrNull { it.packageName == p && !it.isWork }?.icon },
                     onRamClick = { cl.nono.launcher.gestures.SystemActions.recents(context) },
@@ -564,6 +601,7 @@ fun LauncherScreen(viewModel: LauncherViewModel, homePresses: Int, homeWasVisibl
 
         // ----- Cajón de apps -----
         AnimatedVisibility(
+            modifier = Modifier.backPreview("drawer"),
             visible = drawerOpen,
             enter = slideInVertically(initialOffsetY = { it / 4 }) + fadeIn(),
             exit = slideOutVertically(targetOffsetY = { it / 4 }) + fadeOut(),
@@ -637,6 +675,7 @@ fun LauncherScreen(viewModel: LauncherViewModel, homePresses: Int, homeWasVisibl
 
         // ----- Búsqueda de Nono -----
         AnimatedVisibility(
+            modifier = Modifier.backPreview("search"),
             visible = searchOpen,
             enter = slideInVertically(initialOffsetY = { -it / 6 }) + fadeIn(),
             exit = fadeOut(),
@@ -658,7 +697,7 @@ fun LauncherScreen(viewModel: LauncherViewModel, homePresses: Int, homeWasVisibl
 
         // ----- Carpeta abierta -----
         val folder = openFolderId?.let { viewModel.folders[it] }
-        AnimatedVisibility(visible = folder != null, enter = fadeIn() + scaleIn(initialScale = 0.9f), exit = fadeOut() + scaleOut(targetScale = 0.9f)) {
+        AnimatedVisibility(modifier = Modifier.backPreview("folder"), visible = folder != null, enter = fadeIn() + scaleIn(initialScale = 0.9f), exit = fadeOut() + scaleOut(targetScale = 0.9f)) {
             if (folder != null) {
                 FolderPopup(
                     folder = folder,
@@ -694,7 +733,7 @@ fun LauncherScreen(viewModel: LauncherViewModel, homePresses: Int, homeWasVisibl
             val work = openDrawerFolderWork
             if (work == null) f else f.copy(apps = f.apps.filter { viewModel.appsByKey[it]?.isWork == work })
         }
-        AnimatedVisibility(visible = drawerFolder != null, enter = fadeIn() + scaleIn(initialScale = 0.9f), exit = fadeOut() + scaleOut(targetScale = 0.9f)) {
+        AnimatedVisibility(modifier = Modifier.backPreview("folder"), visible = drawerFolder != null, enter = fadeIn() + scaleIn(initialScale = 0.9f), exit = fadeOut() + scaleOut(targetScale = 0.9f)) {
             if (drawerFolder != null) {
                 FolderPopup(
                     folder = drawerFolder,

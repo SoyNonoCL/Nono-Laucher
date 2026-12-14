@@ -1,5 +1,6 @@
 package cl.nono.launcher.settings
 
+import cl.nono.launcher.icons.material.Tune
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.unit.sp
@@ -159,7 +160,7 @@ class SettingsActivity : ComponentActivity() {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         setContent {
-            NonoTheme(pixel = remember { UserPrefs(this).pixelStyle }) {
+            NonoTheme(pixel = remember { UserPrefs(this).pixelOptions }) {
                 SettingsRoot(
                     resumeTick = resumeTick,
                     startPage = intent.getStringExtra(EXTRA_PAGE),
@@ -192,6 +193,8 @@ private enum class Page(val title: String) {
     LINKS("Accesos directos"),
     BADGE_APPS("Apps con globito"),
     WALLPAPERS("Fondos de Nono"),
+    PIXEL("Estilo Pixel"),
+    PERFORMANCE("Rendimiento"),
 }
 
 /** Lo que encuentra el buscador de Ajustes. */
@@ -230,7 +233,10 @@ private val SETTINGS_INDEX = listOf(
     SettingEntry("Acceso directo a un sitio web", "Accesos directos", Page.LINKS, "web pagina url link enlace"),
     SettingEntry("Acceso directo a un ajuste del teléfono", "Accesos directos", Page.LINKS, "wifi bluetooth bateria ajustes atajo"),
     SettingEntry("Control multimedia", "Escritorio", Page.HOME, "musica spotify youtube reproductor pausa"),
-    SettingEntry("Estilo Pixel", "Ajustes de Nono", Page.MAIN, "pixel google android puro stock google sans"),
+    SettingEntry("Estilo Pixel", "Estilo Pixel", Page.PIXEL, "pixel google android puro stock google sans letra"),
+    SettingEntry("Pantalla fluida 120 Hz", "Rendimiento", Page.PERFORMANCE, "hz refresco fluidez"),
+    SettingEntry("Vibraciones", "Rendimiento", Page.PERFORMANCE, "haptica vibrar"),
+    SettingEntry("RAM Boost", "Rendimiento", Page.PERFORMANCE, "swap memoria virtual motorola"),
     SettingEntry("Uso de RAM en De un vistazo", "Escritorio", Page.HOME, "memoria ram indicador recientes"),
     SettingEntry("Apps con globito", "Menú y globitos", Page.BADGE_APPS, "notificaciones filtrar spotify netflix promociones"),
     SettingEntry("Estilo de los globitos", "Menú y globitos", Page.MENU, "badges punto numero esquina color tamaño"),
@@ -278,6 +284,8 @@ private fun SettingsRoot(resumeTick: Int, startPage: String?, onExit: () -> Unit
         Page.BACKUP -> BackupPage(prefs, onBack = back)
         Page.MENU -> MenuBadgesPage(prefs, onBack = back, onOpenApps = { page = Page.BADGE_APPS })
         Page.WALLPAPERS -> WallpapersPage(prefs, onBack = back)
+        Page.PIXEL -> PixelStylePage(prefs, onBack = back)
+        Page.PERFORMANCE -> PerformancePage(prefs, onBack = back)
         Page.BADGE_APPS -> BadgeAppsPage(prefs, onBack = { if (first == Page.BADGE_APPS) onExit() else page = Page.MENU })
         Page.GESTURES -> GesturesPage(prefs, onBack = back)
         Page.FOLDERS -> FoldersPage(prefs, onBack = back)
@@ -332,11 +340,11 @@ private fun MainPage(prefs: UserPrefs, resumeTick: Int, onBack: () -> Unit, open
             }
             return@PageScaffold
         }
-        PixelStyleCard(prefs)
         NavItem("Ajustes del teléfono", "Wi-Fi, pantalla, batería, apps y más", Icons.Default.Settings) {
             LauncherIntents.phoneSettings(context)
         }
         SectionTitle("Personalizar")
+        NavItem("Estilo Pixel", "Letra, buscador, De un vistazo, íconos, cajón y menú como en un Pixel", Icons.Filled.Style) { open(Page.PIXEL) }
         NavItem("Escritorio", "Distribución, \"De un vistazo\" con reloj, tamaño de íconos", Icons.Default.Home) { open(Page.HOME) }
         NavItem("Íconos", "Forma, pack de íconos, íconos temáticos", Icons.Default.Face) { open(Page.ICONS) }
         NavItem("Cajón de apps", "Columnas, barra A–Z, por páginas, pestañas", Icons.Filled.Apps) { open(Page.DRAWER) }
@@ -345,6 +353,7 @@ private fun MainPage(prefs: UserPrefs, resumeTick: Int, onBack: () -> Unit, open
         NavItem("Gestos", "Deslizar, doble toque, dos dedos, pellizcar, botón Inicio", Icons.Filled.Swipe) { open(Page.GESTURES) }
         NavItem("Menú y globitos", "Atajos de cada app, estilo del menú y de los globitos", Icons.Filled.NotificationsActive) { open(Page.MENU) }
         NavItem("Fondo de pantalla", "Fotos libres, espacio (NASA), fondos creados por Nono y fondo del día", Icons.Filled.Wallpaper) { open(Page.WALLPAPERS) }
+        NavItem("Rendimiento", "120 Hz, vibraciones y RAM Boost", Icons.Filled.Tune) { open(Page.PERFORMANCE) }
         NavItem("Copia de seguridad y restaurar", "Guarda, comparte o recupera toda tu configuración", Icons.Filled.Backup) { open(Page.BACKUP) }
 
         SectionTitle("Notificaciones")
@@ -1553,52 +1562,99 @@ private fun WallPreviewDialog(c: WallChoice, onDismiss: () -> Unit) {
 }
 
 // =====================================================================
-//  Estilo Pixel
+//  Estilo Pixel (por partes)
 // =====================================================================
 
 @Composable
-private fun PixelStyleCard(prefs: UserPrefs) {
+private fun PixelStylePage(prefs: UserPrefs, onBack: () -> Unit) {
     val context = LocalContext.current
-    val on = remember { prefs.pixelStyle }
+    val ps = cl.nono.launcher.data.PixelStyle
+    var opts by remember { mutableStateOf(prefs.pixelOptions) }
+    var round by remember { mutableStateOf(prefs.iconShape == cl.nono.launcher.icons.IconShape.CIRCLE) }
+    var glance by remember { mutableStateOf(!prefs.showClock) }
+    var dots by remember { mutableStateOf(prefs.homeLook.indicator == cl.nono.launcher.PageIndicatorStyle.AUTO) }
+    var menu by remember { mutableStateOf(prefs.menuStyle == MenuStyle.ICONS) }
     var confirmOff by remember { mutableStateOf(false) }
-    val colors = MaterialTheme.colorScheme
-    Column(
-        Modifier.padding(horizontal = 16.dp, vertical = 8.dp).fillMaxWidth()
-            .clip(RoundedCornerShape(28.dp))
-            .background(if (on) colors.primaryContainer else colors.surfaceContainerHigh)
-            .padding(20.dp),
-    ) {
-        Text("Estilo Pixel", style = MaterialTheme.typography.titleLarge, color = if (on) colors.onPrimaryContainer else colors.onSurface)
-        Spacer(Modifier.height(4.dp))
-        Text(
-            if (on) "Activo: letra Google Sans, barra de búsqueda y \"De un vistazo\" como Pixel, íconos redondos y cajón con sugeridas."
-            else "Deja Nono lo más parecido a un Google Pixel. Tus ajustes actuales se guardan y puedes volver a ellos cuando quieras.",
-            style = MaterialTheme.typography.bodyMedium,
-            color = if (on) colors.onPrimaryContainer else colors.onSurfaceVariant,
-        )
-        Spacer(Modifier.height(12.dp))
-        if (on) {
-            androidx.compose.material3.OutlinedButton(onClick = { confirmOff = true }) { Text("Volver a mi estilo") }
-        } else {
-            androidx.compose.material3.Button(onClick = {
-                cl.nono.launcher.data.PixelStyle.apply(prefs)
-                (context as? android.app.Activity)?.recreate()
-            }) { Text("Aplicar Estilo Pixel") }
+    fun restart() = (context as? android.app.Activity)?.recreate()
+    fun saveOpts(o: cl.nono.launcher.PixelOptions) { ps.ensureBackup(prefs); opts = o; prefs.pixelOptions = o }
+    val saved = remember { ps.saved(prefs) }
+
+    PageScaffold(Page.PIXEL.title, onBack, preview = null) {
+        Hint("Elige qué partes de Nono se ven como en un Google Pixel. La primera vez que cambias algo, Nono guarda tu estilo actual para que puedas volver.")
+        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            androidx.compose.material3.Button(onClick = { ps.apply(prefs); restart() }, modifier = Modifier.weight(1f)) { Text("Activar todo") }
+            androidx.compose.material3.OutlinedButton(
+                onClick = { confirmOff = true },
+                enabled = prefs.pixelStyle,
+                modifier = Modifier.weight(1f),
+            ) { Text("Volver a mi estilo") }
+        }
+
+        SectionTitle("Aspecto")
+        SwitchSetting("Letra Google Sans", opts.font, "La tipografía de los Pixel en todo Nono") {
+            saveOpts(opts.copy(font = it)); restart()
+        }
+        SwitchSetting("Íconos redondos", round, "Forma circular, como Pixel") {
+            ps.ensureBackup(prefs); round = it
+            prefs.iconShape = if (it) cl.nono.launcher.icons.IconShape.CIRCLE else cl.nono.launcher.icons.IconShape.from(saved.optString("shape", "SYSTEM")).let { s -> if (s == cl.nono.launcher.icons.IconShape.CIRCLE) cl.nono.launcher.icons.IconShape.SYSTEM else s }
+        }
+
+        SectionTitle("Escritorio")
+        SwitchSetting("Barra de búsqueda Pixel", opts.searchBar, "G de Google, micrófono y Lens") { saveOpts(opts.copy(searchBar = it)) }
+        SwitchSetting("De un vistazo como Pixel", glance, "Fecha y clima, sin reloj grande") {
+            ps.ensureBackup(prefs); glance = it; prefs.showClock = !it
+        }
+        SwitchSetting("Puntos solo al deslizar", dots, "Los puntos de página aparecen mientras cambias de pantalla") {
+            ps.ensureBackup(prefs); dots = it
+            prefs.homeLook = prefs.homeLook.copy(
+                indicator = if (it) cl.nono.launcher.PageIndicatorStyle.AUTO
+                else cl.nono.launcher.PageIndicatorStyle.entries.firstOrNull { e -> e.name == saved.optString("indicator") && e != cl.nono.launcher.PageIndicatorStyle.AUTO }
+                    ?: cl.nono.launcher.PageIndicatorStyle.DOTS,
+            )
+        }
+        SwitchSetting("Efecto al abrir el cajón", opts.depth, "El escritorio se aleja un poco, como Pixel") { saveOpts(opts.copy(depth = it)) }
+
+        SectionTitle("Cajón y menús")
+        SwitchSetting("Cajón como Pixel", opts.drawer, "Una fila de sugeridas y categorías en el menú ⋮") {
+            saveOpts(opts.copy(drawer = it))
+            prefs.drawerOptions = prefs.drawerOptions.copy(showChips = !it)
+        }
+        SwitchSetting("Menú con íconos", menu, "Al mantener presionado, las acciones van como íconos") {
+            ps.ensureBackup(prefs); menu = it
+            prefs.menuStyle = if (it) MenuStyle.ICONS else MenuStyle.entries.firstOrNull { e -> e.name == saved.optString("menu") && e != MenuStyle.ICONS } ?: MenuStyle.LIST
         }
     }
+
     if (confirmOff) {
         AlertDialog(
             onDismissRequest = { confirmOff = false },
             title = { Text("¿Volver a tu estilo?") },
-            text = { Text("Se restauran los ajustes que tenías antes del Estilo Pixel (forma de íconos, reloj, barra de búsqueda, cajón, carpetas y menú).") },
-            confirmButton = {
-                TextButton(onClick = {
-                    confirmOff = false
-                    cl.nono.launcher.data.PixelStyle.restore(prefs)
-                    (context as? android.app.Activity)?.recreate()
-                }) { Text("Volver") }
-            },
+            text = { Text("Se restauran los ajustes que tenías antes del Estilo Pixel (letra, forma de íconos, reloj, barra de búsqueda, cajón, carpetas y menú).") },
+            confirmButton = { TextButton(onClick = { confirmOff = false; ps.restore(prefs); restart() }) { Text("Volver") } },
             dismissButton = { TextButton(onClick = { confirmOff = false }) { Text("Cancelar") } },
         )
+    }
+}
+
+// =====================================================================
+//  Rendimiento (Android 17 y tu teléfono)
+// =====================================================================
+
+@Composable
+private fun PerformancePage(prefs: UserPrefs, onBack: () -> Unit) {
+    var hz by remember { mutableStateOf(prefs.highRefresh) }
+    var hap by remember { mutableStateOf(prefs.haptics) }
+    var swap by remember { mutableStateOf(prefs.showSwap) }
+    PageScaffold(Page.PERFORMANCE.title, onBack, preview = null) {
+        SwitchSetting("Pantalla fluida (120 Hz)", hz, "Usa la frecuencia más alta de tu pantalla mientras Nono está a la vista. Gasta un poco más de batería") {
+            hz = it; prefs.highRefresh = it
+        }
+        SwitchSetting("Vibraciones como Pixel", hap, "Toques suaves al cambiar de pantalla, abrir el cajón, soltar íconos y volver atrás") {
+            hap = it; prefs.haptics = it
+        }
+        SwitchSetting("Mostrar RAM Boost", swap, "En el indicador de RAM: cuánta memoria virtual del almacenamiento se está usando") {
+            swap = it; prefs.showSwap = it
+        }
+        Hint("Nono está hecho para Android 17: menos tirones al animar, vista previa al volver atrás y menos memoria (APK compacto con R8).")
     }
 }

@@ -29,8 +29,8 @@ val GoogleSans = FontFamily(
 /** Letra de Nono: Google Sans con el Estilo Pixel, la del sistema si no. */
 val LocalNonoFont = staticCompositionLocalOf<FontFamily> { FontFamily.Default }
 
-/** ¿Está activo el Estilo Pixel? (para las partes que cambian de forma, no solo de letra) */
-val LocalPixelStyle = staticCompositionLocalOf { false }
+/** Partes del Estilo Pixel activas (buscador, cajón, efecto al abrir el cajón). */
+val LocalPixelOptions = staticCompositionLocalOf { cl.nono.launcher.PixelOptions() }
 
 private fun Typography.withFont(f: FontFamily): Typography {
     fun TextStyle.f() = copy(fontFamily = f)
@@ -48,7 +48,7 @@ private fun Typography.withFont(f: FontFamily): Typography {
  * igual que en los Pixel. Sigue el modo claro/oscuro del sistema.
  */
 @Composable
-fun NonoTheme(pixel: Boolean = false, content: @Composable () -> Unit) {
+fun NonoTheme(pixel: cl.nono.launcher.PixelOptions = cl.nono.launcher.PixelOptions(), content: @Composable () -> Unit) {
     val dark = isSystemInDarkTheme()
     val context = LocalContext.current
     val colors = when {
@@ -57,9 +57,9 @@ fun NonoTheme(pixel: Boolean = false, content: @Composable () -> Unit) {
         dark -> darkColorScheme()
         else -> lightColorScheme()
     }
-    val font = if (pixel) GoogleSans else FontFamily.Default
-    val typography = if (pixel) Typography().withFont(GoogleSans) else Typography()
-    CompositionLocalProvider(LocalNonoFont provides font, LocalPixelStyle provides pixel) {
+    val font = if (pixel.font) GoogleSans else FontFamily.Default
+    val typography = if (pixel.font) Typography().withFont(GoogleSans) else Typography()
+    CompositionLocalProvider(LocalNonoFont provides font, LocalPixelOptions provides pixel) {
         MaterialTheme(colorScheme = colors, typography = typography, content = content)
     }
 }

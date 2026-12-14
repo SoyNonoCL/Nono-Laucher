@@ -1,5 +1,6 @@
 package cl.nono.launcher.ui
 
+import androidx.compose.runtime.LaunchedEffect
 import androidx.core.graphics.drawable.toBitmap
 import cl.nono.launcher.icons.material.CameraAlt
 import androidx.compose.ui.graphics.asImageBitmap
@@ -115,6 +116,12 @@ fun HomeScreen(
 ) {
     val gesture by rememberUpdatedState(onGesture)
     val measured by rememberUpdatedState(onGridMeasured)
+    // Toque suave cada vez que cambias de pantalla (como Pixel)
+    val haptics = LocalNonoHaptics.current
+    var lastPage by remember { mutableStateOf(pagerState.settledPage) }
+    LaunchedEffect(pagerState.settledPage) {
+        if (pagerState.settledPage != lastPage) { lastPage = pagerState.settledPage; haptics?.tick() }
+    }
 
     // Todo lo que necesita una casilla para dibujarse
     val cell = @Composable { key: String?, slot: Slot, cellStyle: IconStyle, modifier: Modifier ->
@@ -139,7 +146,7 @@ fun HomeScreen(
                 ) { _, dragAmount -> total += dragAmount }
             },
     ) {
-        if (look.searchBar == SearchBarPosition.TOP) SearchBar(onSearch = onSearch, onVoiceSearch = onVoiceSearch, top = true, pixel = cl.nono.launcher.ui.theme.LocalPixelStyle.current)
+        if (look.searchBar == SearchBarPosition.TOP) SearchBar(onSearch = onSearch, onVoiceSearch = onVoiceSearch, top = true, pixel = cl.nono.launcher.ui.theme.LocalPixelOptions.current.searchBar)
 
         HorizontalPager(
             state = pagerState,
@@ -252,7 +259,7 @@ fun HomeScreen(
             }
         }
 
-        if (look.searchBar == SearchBarPosition.BOTTOM) SearchBar(onSearch = onSearch, onVoiceSearch = onVoiceSearch, pixel = cl.nono.launcher.ui.theme.LocalPixelStyle.current)
+        if (look.searchBar == SearchBarPosition.BOTTOM) SearchBar(onSearch = onSearch, onVoiceSearch = onVoiceSearch, pixel = cl.nono.launcher.ui.theme.LocalPixelOptions.current.searchBar)
         else Spacer(Modifier.height(12.dp))
     }
 }

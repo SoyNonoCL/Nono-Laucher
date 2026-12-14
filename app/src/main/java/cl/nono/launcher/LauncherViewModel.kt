@@ -178,7 +178,11 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         private set
     var showMedia by mutableStateOf(prefs.showMedia)
         private set
-    var pixelStyle by mutableStateOf(prefs.pixelStyle)
+    var pixelOptions by mutableStateOf(prefs.pixelOptions)
+        private set
+    var haptics by mutableStateOf(prefs.haptics)
+        private set
+    var showSwap by mutableStateOf(prefs.showSwap)
         private set
 
     var badgeAllowed by mutableStateOf<Set<String>>(emptySet())
@@ -314,7 +318,9 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         showClock = prefs.showClock
         showRam = prefs.showRam
         showMedia = prefs.showMedia
-        pixelStyle = prefs.pixelStyle
+        pixelOptions = prefs.pixelOptions
+        haptics = prefs.haptics
+        showSwap = prefs.showSwap
         iconShape = prefs.iconShape
         badgesOn = prefs.badgesEnabled && Badges.hasPermission(getApplication())
         if (badgesOn) Badges.reconnect(getApplication())

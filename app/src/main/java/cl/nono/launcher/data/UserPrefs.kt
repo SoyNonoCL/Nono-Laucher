@@ -86,9 +86,39 @@ class UserPrefs(context: Context) {
         set(value) = put("show_media", value)
 
     // ---------- Estilo Pixel ----------
+    /** true si ya se guardó una copia de tus ajustes antes del Estilo Pixel. */
     var pixelStyle: Boolean
         get() = bool("pixel_style", false)
         set(v) = put("pixel_style", v)
+    var pixelOptions: cl.nono.launcher.PixelOptions
+        get() {
+            // Quien activó el Estilo Pixel en la v129 (todo junto) lo mantiene completo
+            val def = pixelStyle
+            return cl.nono.launcher.PixelOptions(
+                font = bool("pixel_font", def),
+                searchBar = bool("pixel_search", def),
+                depth = bool("pixel_depth", def),
+                drawer = bool("pixel_drawer", def),
+            )
+        }
+        set(o) {
+            settings.edit().putBoolean("pixel_font", o.font).putBoolean("pixel_search", o.searchBar)
+                .putBoolean("pixel_depth", o.depth).putBoolean("pixel_drawer", o.drawer).apply()
+        }
+
+    // ---------- Android 17 / Moto ----------
+    /** Vibraciones suaves como en Pixel. */
+    var haptics: Boolean
+        get() = bool("haptics", true)
+        set(v) = put("haptics", v)
+    /** Pantalla fluida: pide la frecuencia más alta (120 Hz en tu Moto) mientras Nono está a la vista. */
+    var highRefresh: Boolean
+        get() = bool("high_refresh", true)
+        set(v) = put("high_refresh", v)
+    /** Mostrar RAM Boost (memoria del almacenamiento) en el indicador. */
+    var showSwap: Boolean
+        get() = bool("show_swap", true)
+        set(v) = put("show_swap", v)
     /** Tus ajustes de antes del Estilo Pixel (para volver). */
     var pixelBackup: String?
         get() = settings.getString("pixel_backup", null)

@@ -10,12 +10,12 @@ val nonoVersionCode = System.getenv("NONO_VERSION_CODE")?.toIntOrNull() ?: 100
 
 android {
     namespace = "cl.nono.launcher"
-    compileSdk = 35
+    compileSdk = 37
 
     defaultConfig {
         applicationId = "cl.nono.launcher"
         minSdk = 26          // Android 8.0 o superior
-        targetSdk = 35
+        targetSdk = 37
         versionCode = nonoVersionCode
         versionName = "1.0.$nonoVersionCode"
 

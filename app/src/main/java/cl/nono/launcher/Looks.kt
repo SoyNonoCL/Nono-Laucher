@@ -4,6 +4,14 @@ package cl.nono.launcher
 
 // ---------- F: menú emergente y globitos ----------
 
+/** Partes del Estilo Pixel que no tienen otro ajuste propio. */
+data class PixelOptions(
+    val font: Boolean = false,
+    val searchBar: Boolean = false,
+    val depth: Boolean = false,
+    val drawer: Boolean = false,
+)
+
 enum class MenuStyle(val label: String) { LIST("Lista"), ICONS("Íconos") }
 
 enum class BadgeKind(val label: String) { NUMBER("Número"), DOT("Punto") }

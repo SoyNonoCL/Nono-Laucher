@@ -174,7 +174,7 @@ fun AppDrawer(
         if (options.foldersFirst) shownFolders + shownApps
         else (shownFolders + shownApps).sortedBy { normalize(if (it is Folder) it.name else (it as AppInfo).label) }
     }
-    val pixel = cl.nono.launcher.ui.theme.LocalPixelStyle.current
+    val pixel = cl.nono.launcher.ui.theme.LocalPixelOptions.current.drawer
     // Pixel: una sola fila de sugeridas, sin títulos, y una línea antes de la lista A–Z
     val pixelSuggested = if (pixel && showSugg) (recent + top).distinctBy { it.key }.take(columns) else emptyList()
     val prefixCount = if (pixel) (if (pixelSuggested.isNotEmpty()) pixelSuggested.size + 1 else 0)
