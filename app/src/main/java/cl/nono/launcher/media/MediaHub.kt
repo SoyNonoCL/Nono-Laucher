@@ -1,5 +1,7 @@
 package cl.nono.launcher.media
 
+import androidx.core.graphics.drawable.toBitmap
+import kotlinx.coroutines.launch
 import android.content.Context
 import android.graphics.Bitmap
 import android.media.MediaMetadata
@@ -53,6 +55,12 @@ object MediaHub {
     private val main = Handler(Looper.getMainLooper())
     private val pausedSince = HashMap<String, Long>()
     private var appContext: Context? = null
+
+    private val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Main)
+
+    /** Carátulas que llegaron como enlace (uri → imagen), las últimas 12. */
+    private val uriArt = object : android.util.LruCache<String, ImageBitmap>(12) {}
+    private val loadingUris = HashSet<String>()
 
     private val sessionsListener = MediaSessionManager.OnActiveSessionsChangedListener { list -> pick(list.orEmpty()) }
 
@@ -117,8 +125,13 @@ object MediaHub {
             ?: meta.getString(MediaMetadata.METADATA_KEY_DISPLAY_TITLE) ?: ""
         if (title.isBlank()) { _now.value = null; return }
         val previous = _now.value
-        val art = if (previous != null && previous.packageName == pkg && previous.title == title) previous.art
-        else artwork(meta)
+        val sameTrack = previous != null && previous.packageName == pkg && previous.title == title
+        // 1) Imagen que viene directo en los datos de la canción
+        val art = artwork(meta)
+            // 2) Enlace a la imagen (YouTube, podcasts…): se baja aparte y se muestra al llegar
+            ?: artUri(meta)?.let { uri -> uriArt.get(uri) ?: run { loadUri(uri, pkg, title); null } }
+            // 3) Mientras tanto, la que ya teníamos de esta misma canción
+            ?: if (sameTrack) previous?.art else null
         _now.value = NowPlaying(
             packageName = pkg,
             title = title,
@@ -148,6 +161,66 @@ object MediaHub {
             runCatching { Bitmap.createScaledBitmap(b, (b.width * f).toInt().coerceAtLeast(1), (b.height * f).toInt().coerceAtLeast(1), true) }.getOrNull() ?: return null
         } else b
         return scaled.asImageBitmap()
+    }
+
+    private fun artUri(meta: MediaMetadata): String? = listOf(
+        MediaMetadata.METADATA_KEY_ALBUM_ART_URI,
+        MediaMetadata.METADATA_KEY_ART_URI,
+        MediaMetadata.METADATA_KEY_DISPLAY_ICON_URI,
+    ).firstNotNullOfOrNull { meta.getString(it)?.takeIf { s -> s.isNotBlank() } }
+
+    /** Baja la carátula desde el enlace (archivo de la app o internet) sin trabar la pantalla. */
+    private fun loadUri(uri: String, pkg: String, title: String) {
+        val ctx = appContext ?: return
+        if (!loadingUris.add(uri)) return
+        scope.launch {
+            val bmp = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                runCatching {
+                    val u = android.net.Uri.parse(uri)
+                    val stream = when (u.scheme) {
+                        "http", "https" -> (java.net.URL(uri).openConnection() as java.net.HttpURLConnection).apply {
+                            connectTimeout = 6000; readTimeout = 6000
+                        }.inputStream
+                        else -> ctx.contentResolver.openInputStream(u)
+                    }
+                    stream?.use { decodeScaled(it.readBytes()) }
+                }.getOrNull()
+            }
+            loadingUris.remove(uri)
+            if (bmp != null) {
+                uriArt.put(uri, bmp)
+                val cur = _now.value
+                if (cur != null && cur.packageName == pkg && cur.title == title && cur.art == null) _now.value = cur.copy(art = bmp)
+            }
+        }
+    }
+
+    private fun decodeScaled(bytes: ByteArray): ImageBitmap? {
+        val opts = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
+        var sample = 1
+        while (maxOf(opts.outWidth, opts.outHeight) / (sample * 2) >= 256) sample *= 2
+        val b = android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size, android.graphics.BitmapFactory.Options().apply { inSampleSize = sample })
+        return b?.asImageBitmap()
+    }
+
+    // ---------- Imagen del aviso de música (si la app no la pone en los datos) ----------
+
+    private val _notificationArt = MutableStateFlow<Map<String, ImageBitmap>>(emptyMap())
+    /** Imagen grande del aviso de reproducción, por app. */
+    val notificationArt: StateFlow<Map<String, ImageBitmap>> = _notificationArt
+    private val notificationArtKey = HashMap<String, Long>()
+
+    /** Lo llama el servicio de notificaciones al ver un aviso de reproducción. */
+    fun onMediaNotification(context: Context, pkg: String, postTime: Long, icon: android.graphics.drawable.Icon?) {
+        if (icon == null || notificationArtKey[pkg] == postTime) return
+        notificationArtKey[pkg] = postTime
+        val d = runCatching { icon.loadDrawable(context) }.getOrNull() ?: return
+        val w0 = d.intrinsicWidth.takeIf { it > 0 } ?: 256
+        val h0 = d.intrinsicHeight.takeIf { it > 0 } ?: 256
+        val f = minOf(1f, 256f / maxOf(w0, h0))
+        val b = runCatching { d.toBitmap((w0 * f).toInt().coerceAtLeast(1), (h0 * f).toInt().coerceAtLeast(1)) }.getOrNull() ?: return
+        _notificationArt.value = _notificationArt.value + (pkg to b.asImageBitmap())
     }
 
     // ---------- Botones ----------

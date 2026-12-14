@@ -44,6 +44,10 @@ class BadgeService : NotificationListenerService() {
 
         for (sbn in active) {
             val n = sbn.notification
+            // Aviso de reproducción: se guarda su imagen por si la app no manda carátula
+            if (n.extras?.containsKey(Notification.EXTRA_MEDIA_SESSION) == true) {
+                cl.nono.launcher.media.MediaHub.onMediaNotification(this, sbn.packageName, sbn.postTime, n.getLargeIcon())
+            }
             // Fijas (música, descargas) y resúmenes de grupo no cuentan
             if (n.flags and Notification.FLAG_ONGOING_EVENT != 0) continue
             if (n.flags and Notification.FLAG_GROUP_SUMMARY != 0) continue

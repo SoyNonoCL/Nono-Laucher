@@ -75,6 +75,7 @@ fun AtAGlance(
     showRam: Boolean = false,
     onRamClick: () -> Unit = {},
     media: cl.nono.launcher.media.NowPlaying? = null,
+    mediaAppIcon: androidx.compose.ui.graphics.ImageBitmap? = null,
 ) {
     val context = LocalContext.current
     // Se actualiza cada vez que cambia el minuto
@@ -126,9 +127,9 @@ fun AtAGlance(
                 }
                 InfoLine(date, weatherText, onDateClick, onWeather, sp(h * 0.08f).coerceMax(15f))
                 Spacer(Modifier.height(6.dp))
-                MediaCard(media!!, Modifier.fillMaxWidth().weight(1f, fill = false).height(96.dp))
+                MediaCard(media!!, Modifier.fillMaxWidth().weight(1f, fill = false).height(96.dp), mediaAppIcon)
             }
-            mediaShown -> MediaCard(media!!, Modifier.fillMaxSize().padding(vertical = 4.dp))
+            mediaShown -> MediaCard(media!!, Modifier.fillMaxSize().padding(vertical = 4.dp), mediaAppIcon)
 
             !showClock -> DateAndWeather(date, weatherText, onDateClick, onWeather, sp(h * 0.22f).coerceMax(24f), Alignment.Start)
 

@@ -473,6 +473,7 @@ fun LauncherScreen(viewModel: LauncherViewModel, homePresses: Int, homeWasVisibl
                     onClockClick = { LauncherIntents.clock(context) },
                     showRam = viewModel.showRam,
                     media = if (viewModel.showMedia) nowPlaying else null,
+                    mediaAppIcon = nowPlaying?.packageName?.let { p -> viewModel.apps.firstOrNull { it.packageName == p && !it.isWork }?.icon },
                     onRamClick = { cl.nono.launcher.gestures.SystemActions.recents(context) },
                 )
             },

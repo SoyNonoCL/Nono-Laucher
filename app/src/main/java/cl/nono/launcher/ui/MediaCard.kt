@@ -1,5 +1,6 @@
 package cl.nono.launcher.ui
 
+import androidx.compose.runtime.collectAsState
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -58,8 +59,11 @@ fun NowPlaying.shouldShow(nowMs: Long = System.currentTimeMillis()): Boolean =
 
 /** Control multimedia: carátula, título, artista, ⏮ ⏯ ⏭ y barra de avance. */
 @Composable
-fun MediaCard(media: NowPlaying, modifier: Modifier = Modifier) {
+fun MediaCard(media: NowPlaying, modifier: Modifier = Modifier, appIcon: androidx.compose.ui.graphics.ImageBitmap? = null) {
     val context = LocalContext.current
+    // Si la app no manda carátula: la imagen de su aviso de música, y si tampoco, su ícono
+    val notifArt by MediaHub.notificationArt.collectAsState()
+    val art = media.art ?: notifArt[media.packageName]
     // La barra avanza cada segundo solo mientras suena y Nono está a la vista
     var tick by remember { mutableLongStateOf(android.os.SystemClock.elapsedRealtime()) }
     val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
@@ -87,8 +91,11 @@ fun MediaCard(media: NowPlaying, modifier: Modifier = Modifier) {
                 .clickable { MediaHub.open(context) },
             contentAlignment = Alignment.Center,
         ) {
-            if (media.art != null) Image(media.art, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-            else Icon(Icons.Default.PlayArrow, contentDescription = null, tint = Color.White)
+            when {
+                art != null -> Image(art, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                appIcon != null -> Image(appIcon, contentDescription = null, modifier = Modifier.fillMaxSize(0.7f))
+                else -> Icon(Icons.Default.PlayArrow, contentDescription = null, tint = Color.White)
+            }
         }
         Spacer(Modifier.width(10.dp))
         Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.Center) {
