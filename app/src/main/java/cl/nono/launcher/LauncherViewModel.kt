@@ -54,6 +54,10 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
     private val store = HomeLayoutStore(app)
     private val collator = Collator.getInstance(Locale.getDefault())
 
+    /** Una sola carga a la vez: dos cargas juntas dibujaban los mismos íconos al mismo tiempo y a veces salían vacíos. */
+    private val refreshMutex = kotlinx.coroutines.sync.Mutex()
+    @Volatile private var refreshQueued = false
+
     /** Apps tal como vienen del sistema (sin nombres ni categorías personalizadas). */
     private var rawApps: List<AppInfo> = emptyList()
 
@@ -300,18 +304,6 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         ).joinToString("|")
     }
 
-    init {
-        // Carga el escritorio y lo ajusta a la grilla elegida (también mueve
-        // lo que hubiera en la fila de "De un vistazo")
-        val (cols, _) = store.savedDims()
-        val (p, d) = GridReflow.reflow(store.loadPages(), cols, store.loadDock(), grid)
-        pages = p
-        dock = d
-        store.savePages(p, grid.columns, grid.rows)
-        store.saveDock(d)
-        fitWidgets()
-        refreshApps()
-    }
 
     /** Cada vez que vuelves a la pantalla de inicio. */
     fun onResume() {
@@ -408,8 +400,6 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN) IconPackManager.trimCache()
     }
 
-    /** Una sola carga a la vez: dos cargas juntas dibujaban los mismos íconos al mismo tiempo y a veces salían vacíos. */
-    private val refreshMutex = kotlinx.coroutines.sync.Mutex()
 
     fun refreshApps() {
         viewModelScope.launch {
@@ -422,7 +412,6 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    @Volatile private var refreshQueued = false
 
     private suspend fun doRefreshApps() {
         run {
@@ -1120,5 +1109,19 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
 
     override fun onCleared() {
         unregisterChanges()
+    }
+
+    // Va al final: así todo lo de arriba ya existe cuando se cargan las apps
+    init {
+        // Carga el escritorio y lo ajusta a la grilla elegida (también mueve
+        // lo que hubiera en la fila de "De un vistazo")
+        val (cols, _) = store.savedDims()
+        val (p, d) = GridReflow.reflow(store.loadPages(), cols, store.loadDock(), grid)
+        pages = p
+        dock = d
+        store.savePages(p, grid.columns, grid.rows)
+        store.saveDock(d)
+        fitWidgets()
+        refreshApps()
     }
 }
