@@ -159,7 +159,7 @@ class SettingsActivity : ComponentActivity() {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         setContent {
-            NonoTheme {
+            NonoTheme(pixel = remember { UserPrefs(this).pixelStyle }) {
                 SettingsRoot(
                     resumeTick = resumeTick,
                     startPage = intent.getStringExtra(EXTRA_PAGE),
@@ -230,6 +230,7 @@ private val SETTINGS_INDEX = listOf(
     SettingEntry("Acceso directo a un sitio web", "Accesos directos", Page.LINKS, "web pagina url link enlace"),
     SettingEntry("Acceso directo a un ajuste del teléfono", "Accesos directos", Page.LINKS, "wifi bluetooth bateria ajustes atajo"),
     SettingEntry("Control multimedia", "Escritorio", Page.HOME, "musica spotify youtube reproductor pausa"),
+    SettingEntry("Estilo Pixel", "Ajustes de Nono", Page.MAIN, "pixel google android puro stock google sans"),
     SettingEntry("Uso de RAM en De un vistazo", "Escritorio", Page.HOME, "memoria ram indicador recientes"),
     SettingEntry("Apps con globito", "Menú y globitos", Page.BADGE_APPS, "notificaciones filtrar spotify netflix promociones"),
     SettingEntry("Estilo de los globitos", "Menú y globitos", Page.MENU, "badges punto numero esquina color tamaño"),
@@ -331,6 +332,7 @@ private fun MainPage(prefs: UserPrefs, resumeTick: Int, onBack: () -> Unit, open
             }
             return@PageScaffold
         }
+        PixelStyleCard(prefs)
         NavItem("Ajustes del teléfono", "Wi-Fi, pantalla, batería, apps y más", Icons.Default.Settings) {
             LauncherIntents.phoneSettings(context)
         }
@@ -640,7 +642,8 @@ private fun DrawerPage(prefs: UserPrefs, onBack: () -> Unit, open: (Page) -> Uni
         if (opts.layout == DrawerLayout.VERTICAL) {
             SwitchSetting("Barra A–Z", opts.azBar, "Letras al costado para saltar rápido") { saveOpts(opts.copy(azBar = it)) }
         }
-        SwitchSetting("Categorías como pestañas", opts.filtersAsTabs, "En vez de chips") { saveOpts(opts.copy(filtersAsTabs = it)) }
+        SwitchSetting("Categorías a la vista", opts.showChips, "Si lo apagas, quedan en el menú ⋮ del cajón (como Pixel)") { saveOpts(opts.copy(showChips = it)) }
+        if (opts.showChips) SwitchSetting("Categorías como pestañas", opts.filtersAsTabs, "En vez de chips") { saveOpts(opts.copy(filtersAsTabs = it)) }
         SwitchSetting("Carpetas primero", opts.foldersFirst, "Si lo apagas, se mezclan por nombre con las apps") { saveOpts(opts.copy(foldersFirst = it)) }
         SwitchSetting("Abrir el teclado", opts.showKeyboard, "Al abrir el cajón, listo para buscar") { saveOpts(opts.copy(showKeyboard = it)) }
         SectionTitle("Organización")
@@ -1545,6 +1548,57 @@ private fun WallPreviewDialog(c: WallChoice, onDismiss: () -> Unit) {
                 }
             },
             confirmButton = { TextButton(onClick = { askWhere = false }) { Text("Cancelar") } },
+        )
+    }
+}
+
+// =====================================================================
+//  Estilo Pixel
+// =====================================================================
+
+@Composable
+private fun PixelStyleCard(prefs: UserPrefs) {
+    val context = LocalContext.current
+    val on = remember { prefs.pixelStyle }
+    var confirmOff by remember { mutableStateOf(false) }
+    val colors = MaterialTheme.colorScheme
+    Column(
+        Modifier.padding(horizontal = 16.dp, vertical = 8.dp).fillMaxWidth()
+            .clip(RoundedCornerShape(28.dp))
+            .background(if (on) colors.primaryContainer else colors.surfaceContainerHigh)
+            .padding(20.dp),
+    ) {
+        Text("Estilo Pixel", style = MaterialTheme.typography.titleLarge, color = if (on) colors.onPrimaryContainer else colors.onSurface)
+        Spacer(Modifier.height(4.dp))
+        Text(
+            if (on) "Activo: letra Google Sans, barra de búsqueda y \"De un vistazo\" como Pixel, íconos redondos y cajón con sugeridas."
+            else "Deja Nono lo más parecido a un Google Pixel. Tus ajustes actuales se guardan y puedes volver a ellos cuando quieras.",
+            style = MaterialTheme.typography.bodyMedium,
+            color = if (on) colors.onPrimaryContainer else colors.onSurfaceVariant,
+        )
+        Spacer(Modifier.height(12.dp))
+        if (on) {
+            androidx.compose.material3.OutlinedButton(onClick = { confirmOff = true }) { Text("Volver a mi estilo") }
+        } else {
+            androidx.compose.material3.Button(onClick = {
+                cl.nono.launcher.data.PixelStyle.apply(prefs)
+                (context as? android.app.Activity)?.recreate()
+            }) { Text("Aplicar Estilo Pixel") }
+        }
+    }
+    if (confirmOff) {
+        AlertDialog(
+            onDismissRequest = { confirmOff = false },
+            title = { Text("¿Volver a tu estilo?") },
+            text = { Text("Se restauran los ajustes que tenías antes del Estilo Pixel (forma de íconos, reloj, barra de búsqueda, cajón, carpetas y menú).") },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmOff = false
+                    cl.nono.launcher.data.PixelStyle.restore(prefs)
+                    (context as? android.app.Activity)?.recreate()
+                }) { Text("Volver") }
+            },
+            dismissButton = { TextButton(onClick = { confirmOff = false }) { Text("Cancelar") } },
         )
     }
 }

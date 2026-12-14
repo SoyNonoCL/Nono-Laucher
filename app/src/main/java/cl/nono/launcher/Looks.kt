@@ -86,4 +86,6 @@ data class DrawerOptions(
     val foldersFirst: Boolean = true,
     val azBar: Boolean = true,
     val showKeyboard: Boolean = false,
+    /** Chips de categorías a la vista (si no, están en el menú ⋮). */
+    val showChips: Boolean = true,
 )

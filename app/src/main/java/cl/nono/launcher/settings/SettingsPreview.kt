@@ -197,7 +197,7 @@ fun HomePreview(
         }
         // Indicador de páginas
         when (look.indicator) {
-            PageIndicatorStyle.DOTS -> Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), horizontalArrangement = Arrangement.Center) {
+            PageIndicatorStyle.DOTS, PageIndicatorStyle.AUTO -> Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), horizontalArrangement = Arrangement.Center) {
                 repeat(grid.pages) { i ->
                     Box(Modifier.padding(horizontal = 3.dp).size(6.dp).clip(CircleShape).background(Color.White.copy(alpha = if (i == 0) 0.95f else 0.4f)))
                 }

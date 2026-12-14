@@ -39,7 +39,7 @@ enum class DockBackground(val label: String) { NONE("Sin fondo"), LIGHT("Transl�
 enum class SearchBarPosition(val label: String) { BOTTOM("Bajo el dock"), TOP("Arriba"), HIDDEN("Oculta") }
 
 /** Indicador de pantallas. */
-enum class PageIndicatorStyle(val label: String) { DOTS("Puntos"), LINE("Línea"), NUMBER("Número"), NONE("Ninguno") }
+enum class PageIndicatorStyle(val label: String) { DOTS("Puntos"), AUTO("Puntos al deslizar"), LINE("Línea"), NUMBER("Número"), NONE("Ninguno") }
 
 /** Efecto al pasar de una pantalla a otra. */
 enum class PageEffect(val label: String) { NORMAL("Normal"), FADE("Fundido"), CUBE("Cubo"), ZOOM("Zoom"), STACK("Pila") }

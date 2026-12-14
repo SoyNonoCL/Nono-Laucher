@@ -44,6 +44,19 @@ object LauncherIntents {
         Intent(Intent.ACTION_VIEW, Uri.parse("https://www.google.com/search?q=" + Uri.encode(query))),
     )
 
+    /** Google Lens: app Lens, o Lens dentro de la app de Google; si no está, la cámara. */
+    fun lens(context: Context) {
+        val tries = listOfNotNull(
+            context.packageManager.getLaunchIntentForPackage("com.google.ar.lens"),
+            Intent().setClassName("com.google.android.googlequicksearchbox", "com.google.android.apps.search.lens.LensExportedActivity")
+                .putExtra("LensHomescreenShortcut", true),
+            Intent(android.provider.MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA),
+        )
+        for (i in tries) {
+            if (runCatching { context.startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }.isSuccess) return
+        }
+    }
+
     /** "Buscar con…" desde la búsqueda de Nono. */
     fun searchWith(context: Context, provider: SearchProvider, query: String) {
         val q = Uri.encode(query)

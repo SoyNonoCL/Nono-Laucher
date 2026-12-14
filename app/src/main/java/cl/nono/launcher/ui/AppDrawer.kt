@@ -1,5 +1,7 @@
 package cl.nono.launcher.ui
 
+import androidx.compose.material.icons.automirrored.filled.List
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
@@ -172,9 +174,14 @@ fun AppDrawer(
         if (options.foldersFirst) shownFolders + shownApps
         else (shownFolders + shownApps).sortedBy { normalize(if (it is Folder) it.name else (it as AppInfo).label) }
     }
-    val prefixCount = (if (recent.isNotEmpty()) 1 + recent.size else 0) +
+    val pixel = cl.nono.launcher.ui.theme.LocalPixelStyle.current
+    // Pixel: una sola fila de sugeridas, sin títulos, y una línea antes de la lista A–Z
+    val pixelSuggested = if (pixel && showSugg) (recent + top).distinctBy { it.key }.take(columns) else emptyList()
+    val prefixCount = if (pixel) (if (pixelSuggested.isNotEmpty()) pixelSuggested.size + 1 else 0)
+    else (if (recent.isNotEmpty()) 1 + recent.size else 0) +
         (if (top.isNotEmpty()) 1 + top.size else 0) +
         (if (recent.isNotEmpty() || top.isNotEmpty()) 1 else 0)
+    var categoryPicker by remember { mutableStateOf(false) }
     val paged = options.layout == DrawerLayout.PAGED && !searching
 
     // Si la lista ya está arriba del todo y sigues tirando hacia abajo, se cierra
@@ -254,7 +261,13 @@ fun AppDrawer(
             var menuOpen by remember { mutableStateOf(false) }
             Box {
                 IconButton(onClick = { menuOpen = true }) { Icon(Icons.Default.MoreVert, contentDescription = "Opciones del cajón") }
-                ActionMenu(expanded = menuOpen, onDismiss = { menuOpen = false }, actions = drawerMenu)
+                ActionMenu(
+                    expanded = menuOpen,
+                    onDismiss = { menuOpen = false },
+                    // Si los chips están escondidos, las categorías quedan aquí
+                    actions = if (options.showChips || categories.isEmpty()) drawerMenu
+                    else listOf(MenuAction(if (category == null) "Categorías" else "Categoría: $category", Icons.AutoMirrored.Filled.List) { categoryPicker = true }) + drawerMenu,
+                )
             }
         }
 
@@ -296,7 +309,7 @@ fun AppDrawer(
             }
 
             // Filtros por categoría
-            LazyRow(
+            if (options.showChips) LazyRow(
                 contentPadding = PaddingValues(horizontal = 16.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
@@ -343,7 +356,24 @@ fun AppDrawer(
                 .nestedScroll(pullToClose),
         ) {
             // Recientes y más usadas (solo en "Todas", sin buscar)
-            if (showSugg) {
+            if (pixel) {
+                items(pixelSuggested, key = { "sug:" + it.key }) { app ->
+                    DraggableItem(
+                        key = app.key,
+                        source = DragSource.FromDrawer,
+                        controller = drag,
+                        menu = menuFor(app),
+                        onTap = { onLaunch(app) },
+                        onDragStarted = onDragStarted,
+                        modifier = Modifier.padding(vertical = 4.dp),
+                    ) { AppVisual(app, style) }
+                }
+                if (pixelSuggested.isNotEmpty()) {
+                    item(span = { GridItemSpan(maxLineSpan) }, key = "h:linea") {
+                        androidx.compose.material3.HorizontalDivider(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), color = colors.outlineVariant)
+                    }
+                }
+            } else if (showSugg) {
                 listOf("Recientes" to recent, "Más usadas" to top).forEach { (title, list) ->
                     if (list.isNotEmpty()) {
                         item(span = { GridItemSpan(maxLineSpan) }, key = "h:$title") {
@@ -447,6 +477,27 @@ fun AppDrawer(
                 }
             }
         }
+    }
+    if (categoryPicker) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { categoryPicker = false },
+            title = { Text("Categorías") },
+            text = {
+                Column(Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState())) {
+                    (listOf<String?>(null) + categories).forEach { c ->
+                        Row(
+                            Modifier.fillMaxWidth().clickable { category = c; categoryPicker = false }.padding(vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            androidx.compose.material3.RadioButton(selected = category == c, onClick = null)
+                            Spacer(Modifier.width(12.dp))
+                            Text(c ?: "Todas")
+                        }
+                    }
+                }
+            },
+            confirmButton = { androidx.compose.material3.TextButton(onClick = { categoryPicker = false }) { Text("Cerrar") } },
+        )
     }
 }
 

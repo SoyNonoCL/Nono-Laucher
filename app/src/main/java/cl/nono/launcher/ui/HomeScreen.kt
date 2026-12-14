@@ -1,5 +1,9 @@
 package cl.nono.launcher.ui
 
+import androidx.core.graphics.drawable.toBitmap
+import cl.nono.launcher.icons.material.CameraAlt
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.foundation.Image
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.mutableStateOf
@@ -107,6 +111,7 @@ fun HomeScreen(
     look: HomeLook = HomeLook(),
     onGesture: (Gesture) -> Unit = { if (it == Gesture.SWIPE_UP) onOpenDrawer() },
     onFolderSwipeUp: ((String) -> Unit)? = null,
+    modifier: Modifier = Modifier,
 ) {
     val gesture by rememberUpdatedState(onGesture)
     val measured by rememberUpdatedState(onGridMeasured)
@@ -118,7 +123,7 @@ fun HomeScreen(
     }
 
     Column(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxSize()
             .systemBarsPadding()
             .multiTouchGestures { gesture(it) }
@@ -134,7 +139,7 @@ fun HomeScreen(
                 ) { _, dragAmount -> total += dragAmount }
             },
     ) {
-        if (look.searchBar == SearchBarPosition.TOP) SearchBar(onSearch = onSearch, onVoiceSearch = onVoiceSearch, top = true)
+        if (look.searchBar == SearchBarPosition.TOP) SearchBar(onSearch = onSearch, onVoiceSearch = onVoiceSearch, top = true, pixel = cl.nono.launcher.ui.theme.LocalPixelStyle.current)
 
         HorizontalPager(
             state = pagerState,
@@ -198,7 +203,13 @@ fun HomeScreen(
             }
         }
 
-        PageIndicator(count = pages.size, current = pagerState.currentPage, style = look.indicator, fraction = pagerState.currentPageOffsetFraction)
+        if (look.indicator == PageIndicatorStyle.AUTO) {
+            // Como en Pixel: los puntos aparecen solo mientras deslizas
+            val shown by animateFloatAsState(if (pagerState.isScrollInProgress) 1f else 0f, label = "dots")
+            Box(Modifier.graphicsLayer { alpha = shown }) {
+                PageIndicator(count = pages.size, current = pagerState.currentPage, style = PageIndicatorStyle.DOTS, fraction = pagerState.currentPageOffsetFraction)
+            }
+        } else PageIndicator(count = pages.size, current = pagerState.currentPage, style = look.indicator, fraction = pagerState.currentPageOffsetFraction)
 
         // Dock estilo Pixel: sin fondo y sin nombres.
         // Al arrastrar al borde de un ícono, los demás se corren para dejar espacio (vista previa).
@@ -241,7 +252,7 @@ fun HomeScreen(
             }
         }
 
-        if (look.searchBar == SearchBarPosition.BOTTOM) SearchBar(onSearch = onSearch, onVoiceSearch = onVoiceSearch)
+        if (look.searchBar == SearchBarPosition.BOTTOM) SearchBar(onSearch = onSearch, onVoiceSearch = onVoiceSearch, pixel = cl.nono.launcher.ui.theme.LocalPixelStyle.current)
         else Spacer(Modifier.height(12.dp))
     }
 }
@@ -415,7 +426,8 @@ private fun PageIndicator(count: Int, current: Int, style: PageIndicatorStyle = 
 
 /** Barra de búsqueda de abajo (abre la búsqueda de Google). */
 @Composable
-private fun SearchBar(onSearch: () -> Unit, onVoiceSearch: () -> Unit, top: Boolean = false) {
+private fun SearchBar(onSearch: () -> Unit, onVoiceSearch: () -> Unit, top: Boolean = false, pixel: Boolean = false) {
+    if (pixel) { PixelSearchBar(onSearch, onVoiceSearch, top); return }
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -441,6 +453,43 @@ private fun SearchBar(onSearch: () -> Unit, onVoiceSearch: () -> Unit, top: Bool
                 contentDescription = "Búsqueda por voz",
                 tint = MaterialTheme.colorScheme.primary,
             )
+        }
+    }
+}
+
+/**
+ * Barra de búsqueda como la de los Pixel: píldora con la "G" de la app de Google
+ * (se toma del ícono de la app instalada), micrófono y Lens.
+ */
+@Composable
+private fun PixelSearchBar(onSearch: () -> Unit, onVoiceSearch: () -> Unit, top: Boolean) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val colors = MaterialTheme.colorScheme
+    val gIcon = remember {
+        runCatching {
+            context.packageManager.getApplicationIcon("com.google.android.googlequicksearchbox")
+                .toBitmap(96, 96).asImageBitmap()
+        }.getOrNull()
+    }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = 20.dp, end = 20.dp, top = if (top) 8.dp else 6.dp, bottom = if (top) 4.dp else 14.dp)
+            .height(56.dp)
+            .clip(CircleShape)
+            .background(colors.surfaceContainerHigh)
+            .clickable(onClick = onSearch)
+            .padding(start = 12.dp, end = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (gIcon != null) Image(gIcon, contentDescription = "Google", modifier = Modifier.size(32.dp).clip(CircleShape))
+        else Icon(Icons.Default.Search, contentDescription = null, tint = colors.primary, modifier = Modifier.size(28.dp))
+        Spacer(Modifier.weight(1f))
+        IconButton(onClick = onVoiceSearch) {
+            Icon(painterResource(R.drawable.ic_mic), contentDescription = "Búsqueda por voz", tint = colors.onSurfaceVariant)
+        }
+        IconButton(onClick = { cl.nono.launcher.LauncherIntents.lens(context) }) {
+            Icon(Icons.Filled.CameraAlt, contentDescription = "Google Lens", tint = colors.onSurfaceVariant)
         }
     }
 }

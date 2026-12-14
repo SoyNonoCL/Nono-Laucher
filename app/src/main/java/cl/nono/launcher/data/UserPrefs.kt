@@ -85,6 +85,15 @@ class UserPrefs(context: Context) {
         get() = bool("show_media", true)
         set(value) = put("show_media", value)
 
+    // ---------- Estilo Pixel ----------
+    var pixelStyle: Boolean
+        get() = bool("pixel_style", false)
+        set(v) = put("pixel_style", v)
+    /** Tus ajustes de antes del Estilo Pixel (para volver). */
+    var pixelBackup: String?
+        get() = settings.getString("pixel_backup", null)
+        set(v) = settings.edit().putString("pixel_backup", v).apply()
+
     // ---------- Fondo del día ----------
     var dailyWallpaper: Boolean
         get() = bool("daily_wallpaper", false)
@@ -235,11 +244,12 @@ class UserPrefs(context: Context) {
             foldersFirst = bool("drawer_folders_first", true),
             azBar = bool("drawer_az", true),
             showKeyboard = bool("drawer_keyboard", false),
+            showChips = bool("drawer_chips", true),
         )
         set(o) {
             settings.edit().putString("drawer_layout", o.layout.name).putBoolean("drawer_tabs", o.filtersAsTabs)
                 .putBoolean("drawer_folders_first", o.foldersFirst).putBoolean("drawer_az", o.azBar)
-                .putBoolean("drawer_keyboard", o.showKeyboard).apply()
+                .putBoolean("drawer_keyboard", o.showKeyboard).putBoolean("drawer_chips", o.showChips).apply()
         }
 
     var folderLook: FolderLook

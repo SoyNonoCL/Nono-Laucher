@@ -37,7 +37,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
 
         setContent {
-            NonoTheme {
+            NonoTheme(pixel = viewModel.pixelStyle) {
                 LauncherScreen(viewModel = viewModel, homePresses = homePresses, homeWasVisible = { homeWasVisible })
             }
         }

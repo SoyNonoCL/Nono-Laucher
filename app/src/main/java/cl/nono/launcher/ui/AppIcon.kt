@@ -146,10 +146,13 @@ val LocalMenuExtras = staticCompositionLocalOf<MenuExtras?> { null }
 data class MenuAction(val label: String, val icon: ImageVector, val onClick: () -> Unit)
 
 /** Texto blanco con sombra, para que se lea sobre cualquier fondo de pantalla. */
-val WallpaperTextStyle = TextStyle(
+private val WallpaperTextBase = TextStyle(
     color = Color.White,
     shadow = Shadow(Color.Black.copy(alpha = 0.6f), Offset(0f, 1f), 6f),
 )
+
+val WallpaperTextStyle: TextStyle
+    @Composable get() = WallpaperTextBase.copy(fontFamily = cl.nono.launcher.ui.theme.LocalNonoFont.current)
 
 /**
  * Cómo se dibuja un ícono: tamaño, texto, sombra, líneas, y si está sobre el

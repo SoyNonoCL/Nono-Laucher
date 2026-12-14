@@ -449,8 +449,16 @@ fun LauncherScreen(viewModel: LauncherViewModel, homePresses: Int, homeWasVisibl
             onPin = { viewModel.pinAppShortcutToHome(it) },
         ),
     ) {
+    // Pixel: el escritorio se aleja un poco mientras se abre el cajón
+    val homeDepth by androidx.compose.animation.core.animateFloatAsState(
+        if (viewModel.pixelStyle && drawerOpen && !overlaysHidden) 1f else 0f, label = "depth",
+    )
     Box(Modifier.fillMaxSize().onSizeChanged { screenWidth = it.width }) {
         HomeScreen(
+            modifier = Modifier.graphicsLayer {
+                val s = 1f - 0.06f * homeDepth
+                scaleX = s; scaleY = s; alpha = 1f - 0.6f * homeDepth
+            },
             pages = viewModel.pages,
             dock = viewModel.dock,
             appsByKey = viewModel.appsByKey,
